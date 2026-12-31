@@ -121,7 +121,7 @@ function createPdf(lines: string[], plans: PlanSheet[], reference:string): Buffe
   pages.forEach((page, index) => {
     const pageObject = 4 + index * 2, streamObject = pageObject + 1;
     kids.push(pageObject + " 0 R");
-    const header=wrap(page.title,78);
+    const header=wrap(page.title,73);
     const stream = "q 0.09 0.24 0.35 rg 0 771 595 71 re f 1 1 1 rg BT /F1 11 Tf 14 TL 43 804 Td "+
       header.map(h=>"("+pdfEscape(h)+") Tj T*").join("\n")+" ET Q\n"+
       "0.09 0.21 0.29 rg BT\n/F1 9 Tf\n14 TL\n43 746 Td\n"+
@@ -276,6 +276,55 @@ function vectors(view:View, bottom:number) {
     out.push("BT /F1 8 Tf "+x(a-t.length*4.4)+" "+y(b)+" Td ("+pdfEscape(t)+") Tj ET");
   return out.join("\n")+"\nQ\n";
 }
+// Break only between rows. Repeat the column headers on continuation pages.
+function schedulePages(packet:Packet, tag:string): PlanSheet[]{
+  const sheets:PlanSheet[]=[];
+  let y=744, content:string[]=[];
+  const put=(x:number,baseline:number,size:number,t:string)=>{
+    content.push("BT /F1 "+size+" Tf "+x.toFixed(2)+" "+baseline+" Td ("+pdfEscape(t)+") Tj ET");
+  };
+  function flush(){
+    if(content.length)sheets.push({title:"ZESTAWIENIA   /   "+take(packet.d.name,34)+tag,geometry:content.join("\n")+"\n",notes:[]});
+    y=744;content=[];
+  }
+  for(const table of packet.tables){
+    const header=table.head;
+    // Keep repeated numeric columns compact and reserve more space for labels.
+    const weights=header.map((name,i)=>{
+      const longest=Math.max(name.length,...table.rows.map(r=>String(r[i]).length));
+      return Math.max(6,Math.min(header.length<=3?55:23,longest+1));
+    });
+    const sum=weights.reduce((a,b)=>a+b,0),widths=weights.map(w=>w*511/sum);
+    const layout=(row:Cell[])=>row.map((v,i)=>wrap(String(v),(widths[i]-9)/4.92));
+    const height=(rows:string[][])=>Math.max(...rows.map(col=>col.length))*11+8;
+    const head=layout(header);
+    function draw(row:string[][],shade:boolean,isHeader=false){
+      const h=height(row);
+      if(shade)content.push((isHeader?"0.85 0.91 0.94":"0.95 0.97 0.98")+" rg 42 "+(y-h)+" 511 "+h+" re f");
+      content.push("0.07 0.21 0.3 rg","0.69 0.77 0.81 RG 0.38 w");
+      let x=42;
+      row.forEach((col,i)=>{
+        content.push(x.toFixed(2)+" "+(y-h)+" "+widths[i].toFixed(2)+" "+h+" re S");
+        col.forEach((value,k)=>put(x+4,y-12-11*k,8.2,value));
+        x+=widths[i];
+      });
+      y-=h;
+    }
+    let heading=true;
+    table.rows.forEach((r,i)=>{
+      const row=layout(r);
+      if(y-height(row)-(heading?height(head)+23:0)<63){flush();heading=true}
+      if(heading){
+        content.push("0.09 0.27 0.39 rg");
+        put(42,y-10,10.5,table.title+(table.title==="Profile dodatkowe"?"  /  EXTRA TOP PROFILES":"")+(i?"    /    cd.":""));
+        y-=20;draw(head,true,true);heading=false;
+      }
+      draw(row,i%2===1);
+    });
+    y-=17;
+  }
+  flush();return sheets;
+}
 function buildDetailerSheets(design: ObjectMap): PlanSheet[] {
   const state=obj(design.state), items=arr(state.items);
   return arr(state.detailSheets).slice(0,60).flatMap((sheet,idx):PlanSheet[]=>{
@@ -283,7 +332,7 @@ function buildDetailerSheets(design: ObjectMap): PlanSheet[] {
     if(raw.app!=="steelvision-detailer" || raw.schema!==3 || !arr(raw.segments).some(v=>Number(obj(v).lengthMm)>0))
       return [{title:"CHECK DRAWING "+(idx+1),notes:["Unsupported drawing or missing dimensions. Check JSON before proceeding."],geometry:""}];
     const packet=studio.workshopPacket(raw,obj(items[i]));
-    const {d,p,plates,tables}=packet;
+    const {d,p,plates}=packet;
     const tag=" / "+(i+1)+" / REV "+take(d.revision,15);
     const caption=take(d.name,180)+" | "+d.quantity+" kpl. | "+d.material+" | "+d.finish;
     const out:PlanSheet[]=[{
@@ -293,20 +342,18 @@ function buildDetailerSheets(design: ObjectMap): PlanSheet[] {
         "Rozwinięcie i rzut osi. X od początku rozwinięcia, Z od poziomu 0. Wymiary w mm, bez skali."],
       geometry:vectors(studio.sheetView(packet,"front"),357)+vectors(studio.sheetView(packet,"plan"),95)
     }];
-    for(const t of tables){
-      const title=t.title.startsWith("Profile dodatkowe")?"EXTRA TOP PROFILES":t.title;
-      out.push({title:title+tag,notes:[t.head.join("  /  "),...t.rows.map(r=>r.join("  /  "))],geometry:""});
-    }
+    out.push(...schedulePages(packet,tag));
     if(p.mounts.length)out.push({
-      title:"MOUNTING SCHEDULE / MOUNTING DETAIL"+tag,geometry:"",
+      title:"MONTAŻ / MOUNTING SCHEDULE / MOUNTING DETAIL"+tag,geometry:"",
       notes:["Orientation in assembly / mm. ROT = obrót, YAW = azymut. Mocowania wg detali D.",
+        "face = strona, target = podłoże. Odczytaj z tabelą wymiarów i pozycjami M. ",
         ...p.mounts.map(m=>m.mark+" / "+(m.detail||"-")+" / "+m.kind+" / face "+m.face+
          " / target "+m.mountTo+" / X "+m.xMm+" / Z "+m.zMm+" / ROT "+m.rotationDeg+"° / YAW "+m.yawDeg+"° / bok "+m.sideOffsetMm)]
     });
     for(const plate of plates){
       const m=plate.mount;
-      out.push({title:"DIMENSIONED MOUNT PLATE "+plate.mark+tag,
-        geometry:vectors(studio.sheetView(packet,"plate",plate),100),
+      out.push({title:"DETAL BLACHY / DIMENSIONED MOUNT PLATE "+plate.mark+tag,
+        geometry:vectors(studio.sheetView(packet,"plate",plate),Math.max(95,342-14*m.holes.length)),
         notes:[m.widthMm+" × "+m.heightMm+" × "+m.plateThicknessMm+" mm   /   "+plate.uses.length*d.quantity+" szt.   /   "+m.holes.length+" otw.",
          "Hole coordinates from left / BOTTOM plate edges, mm. X w prawo, Y do góry. Widok bez obrotu.",
          ...m.holes.map((o,j)=>"H"+(j+1)+"    X "+o.x+"    /    Y "+Number((m.heightMm-o.y).toFixed(3))+

@@ -202,11 +202,11 @@ async function check(name,route,required){
       const child=spawn(browser,[
         "--headless=new","--disable-gpu","--no-sandbox","--disable-dev-shm-usage",
         "--disable-software-rasterizer","--no-first-run","--no-default-browser-check",
-        "--user-data-dir="+profile,"--virtual-time-budget=40000","--dump-dom",
+        "--user-data-dir="+profile,"--virtual-time-budget=8000","--dump-dom",
         "http://127.0.0.1:"+port+route,
       ],{stdio:["ignore","pipe","pipe"]});
       let stdout="",stderr="";
-      const timer=setTimeout(()=>{child.kill();reject(Error(name+" timed out"))},60000);
+      const timer=setTimeout(()=>{child.kill("SIGKILL");reject(Error(name+" timed out. Chrome: "+stderr.slice(-600)))},60000);
       child.stdout.on("data",chunk=>{
         stdout+=chunk.toString();
         if(stdout.length>24*1024*1024){child.kill();reject(Error("Chrome DOM too large"));}
@@ -226,7 +226,7 @@ async function check(name,route,required){
     }
     console.log("PASS browser: "+name);
     return output.stdout;
-  } finally {rmSync(profile,{force:true,recursive:true})}
+  } finally {rmSync(profile,{force:true,recursive:true,maxRetries:8,retryDelay:120})}
 }
 try{
   await check("advanced SteelVision quote bridge visible","/bcore-steelvision.html",[
@@ -278,7 +278,7 @@ try{
       if(!pdf.startsWith("%PDF")||!logical||pages<logical||name==="studio"&&pages!==logical)
         throw Error("Unexpected page count: "+name+" "+pages+" / "+logical);
       console.log("PASS printed "+name+" PDF: "+pages+" pages incl. "+logical+" CAD sheets");
-    }finally{rmSync(temp,{force:true,recursive:true})}
+    }finally{rmSync(temp,{force:true,recursive:true,maxRetries:8,retryDelay:120})}
   }
   const categoryDom=await check("v4 product-specific editor in all eight categories",
     "/bcore-steelvision.html?bcore_qa=categories",["id=\"bcore-qa-all-8-categories-passed\""]);
