@@ -1,7 +1,7 @@
 import { mailConfig, mailRequest, usesBrevo } from "../lib/transactional-mail";
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
-import { sendBcoreGoogleMail } from "../lib/google-mail";
+import { sendBcoreGoogleMail, googleMailActive } from "../lib/google-mail";
 import { rateLimit } from "../rate-limit";
 
 const router = Router();
@@ -46,8 +46,7 @@ router.post("/send-email", rateLimit(5, 10 * 60 * 1000), async (req, res) => {
   const recipient = process.env["CONTACT_TO_EMAIL"] || DEFAULT_RECIPIENT;
   const { from } = mailConfig();
 
-  const googleConfigured = !usesBrevo() && Boolean(process.env["BCORE_GOOGLE_MAIL_URL"] &&
-    process.env["BCORE_GOOGLE_MAIL_SECRET"]);
+  const googleConfigured = googleMailActive();
   if (googleConfigured) {
     const reference = "BCM-" + randomUUID().replace(/-/g, "").slice(0, 16).toUpperCase();
     const delivery = await sendBcoreGoogleMail({

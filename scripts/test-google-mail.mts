@@ -71,3 +71,19 @@ test("Google mail rejects spoofed acknowledgement and invalid webhook URLs",asyn
     assert.equal((await sendBcoreGoogleMail(input)).code,"google_mail_not_configured");
   }finally{globalThis.fetch=oldFetch;restore()}
 });
+
+test("explicit Google selection works with retained Brevo credentials only after both Google settings are valid",async()=>{
+  const { googleMailActive }=await import("../artifacts/api-server/src/lib/google-mail.ts");
+  const env={...process.env};
+  try {
+    process.env.BREVO_API_KEY="test";
+    process.env.EMAIL_PROVIDER="google_mail";
+    process.env.BCORE_GOOGLE_MAIL_URL=url;
+    delete process.env.BCORE_GOOGLE_MAIL_SECRET;
+    assert.equal(googleMailActive(),false);
+    process.env.BCORE_GOOGLE_MAIL_SECRET=secret;
+    assert.equal(googleMailActive(),true);
+    process.env.EMAIL_PROVIDER="brevo";
+    assert.equal(googleMailActive(),false);
+  } finally {process.env=env}
+});

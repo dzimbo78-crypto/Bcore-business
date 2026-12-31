@@ -1372,7 +1372,7 @@ function mountSignature(it,m){
 
 function loadForm(){
  const it=current();if(!it)return;
- itemIds.forEach(id=>{const el=$("#"+id);if(!el)return;const k=id==="itemName"?"name":id;if(it[k]!==undefined)el.value=it[k]});
+ itemIds.forEach(id=>{const el=$("#"+id);if(!el)return;const k=id==="itemName"?"name":id;if(it[k]!==undefined){if(['postProfile','bottomProfile','topProfile'].includes(id)&&it[k]&&![...el.options].some(o=>o.value===it[k]))el.add(new Option(it[k],it[k]));el.value=it[k]}});
  renderSegments();markProduct();updateVisibility();updateFinishControls();renderCustomMountEditor()
 }
 function renderSegments(){
@@ -1514,8 +1514,10 @@ function setStep(n){
 $$(".stepBtn").forEach(b=>b.onclick=()=>setStep(+b.dataset.step));
 document.addEventListener("click",e=>{if(e.target.dataset.next)setStep(+e.target.dataset.next);if(e.target.dataset.prev)setStep(+e.target.dataset.prev)});
 $("#addItem").onclick=()=>{saveForm();state.items.push(defaultItem("railing","Nowa pozycja "+(state.items.length+1),3));state.selected=state.items.length-1;loadForm();updateAll()};
-$("#dupItem").onclick=()=>{saveForm();const c=JSON.parse(JSON.stringify(current()));c.name+=" — kopia";state.items.push(c);state.selected=state.items.length-1;loadForm();updateAll()};
-$("#delItem").onclick=()=>{if(state.items.length<=1)return alert("Musi pozostać co najmniej jedna pozycja.");state.items.splice(state.selected,1);state.selected=Math.max(0,state.selected-1);loadForm();updateAll()};
+$("#dupItem").onclick=()=>{saveForm();const c=JSON.parse(JSON.stringify(current()));c.name+=" — kopia";const sheet=state.detailSheets?.find(e=>e.itemIndex===state.selected);state.items.push(c);state.selected=state.items.length-1;
+if(sheet){const copy=JSON.parse(JSON.stringify(sheet));copy.itemIndex=state.selected;copy.itemName=c.name;copy.drawing.name+=' — kopia';copy.validated=false;state.detailSheets.push(copy)}loadForm();updateAll()};
+$("#delItem").onclick=()=>{if(state.items.length<=1)return alert("Musi pozostać co najmniej jedna pozycja.");if(Array.isArray(state.detailSheets))state.detailSheets=state.detailSheets.filter(e=>e.itemIndex!==state.selected).map(e=>({...e,itemIndex:e.itemIndex>state.selected?e.itemIndex-1:e.itemIndex}));
+state.items.splice(state.selected,1);state.selected=Math.max(0,state.selected-1);loadForm();updateAll()};
 $("#addSegment").onclick=()=>{if(current().segments.length)current().segments[current().segments.length-1].jointType="Spawane";current().segments.push({name:"Nowy segment",length:1,angle:0,jointType:"Koniec",jointGap:0});renderSegments();updateAll()};
 $("#shape").onchange=applyShape;$("#finish").onchange=()=>{updateFinishControls();updateAll()};$("#mountMode").addEventListener("change",()=>{if($("#mountMode").value==="custom"&&!current().customMounts.length)generateMountsFromPosts(current());updateAll()});
 
@@ -2061,14 +2063,20 @@ function plateDxf(){const it=current(),m=it.mountMode==='custom'?selectedCustomM
 function stableProjectObject(){
  const project={};projectIds.forEach(id=>{if(id!=="revisionNote")project[id]=$("#"+id)?.value||""});
  const items=state.items.map(it=>JSON.parse(JSON.stringify(it)));
- return {project,items,referenceImages:(state.referenceImages||[]).map(o=>({name:o.name||"",hash:fnv1a(o.data||"")}))}
+ return {project,items,...(state.detailSheets?.length?{detailSheets:state.detailSheets.map(({itemIndex,drawing})=>({itemIndex,drawing:JSON.parse(JSON.stringify(drawing))}))}:{}),referenceImages:(state.referenceImages||[]).map(o=>({name:o.name||"",hash:fnv1a(o.data||"")}))}
 }
 function fnv1a(str){let h=0x811c9dc5;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,0x01000193)}return (h>>>0).toString(16).padStart(8,"0")}
 function currentProjectHash(){return fnv1a(JSON.stringify(stableProjectObject()))}
 function projectAverageCompleteness(){if(!state.items.length)return 0;return Math.round(state.items.reduce((s,it)=>s+completeness(it).score,0)/state.items.length)}
 function projectReleaseGate(){
  const v=projectValidationSummary(),avg=projectAverageCompleteness(),tech=state.items.filter(it=>it.engineeringApproval!=="Do weryfikacji").length,total=state.items.length,pm=packProjectMeta();
- const reasons=[];if(v.blockers)reasons.push(`${v.blockers} problem(y) krytyczne`);if(avg<95)reasons.push(`kompletność projektu ${avg}% < 95%`);if(tech<total)reasons.push(`${total-tech} pozycja(e) bez zakończonej weryfikacji technicznej`);if(!pm.revisionCode)reasons.push("brak numeru rewizji");if(!pm.preparedBy)reasons.push("brak pola Opracował");if(!pm.checkedBy)reasons.push("brak pola Sprawdził");if(!pm.approvedBy)reasons.push("brak pola Zatwierdził");
+ const reasons=[];
+ for(const sheet of state.detailSheets||[]){
+  const core=window.SVDetailCore;
+  if(!core||!sheet?.drawing||core.drawingConflicts(state.items[sheet.itemIndex],sheet.drawing).length||core.validate(sheet.drawing).some(x=>x.level==='error'))
+   reasons.push('Niespójne dane lub błędy rysunku w Studio • poz. '+(Number(sheet?.itemIndex)+1));
+ }
+ if(v.blockers)reasons.push(`${v.blockers} problem(y) krytyczne`);if(avg<95)reasons.push(`kompletność projektu ${avg}% < 95%`);if(tech<total)reasons.push(`${total-tech} pozycja(e) bez zakończonej weryfikacji technicznej`);if(!pm.revisionCode)reasons.push("brak numeru rewizji");if(!pm.preparedBy)reasons.push("brak pola Opracował");if(!pm.checkedBy)reasons.push("brak pola Sprawdził");if(!pm.approvedBy)reasons.push("brak pola Zatwierdził");
  return {ok:reasons.length===0,reasons,validation:v,avg,tech,total}
 }
 function renderProjectGate(){
@@ -2221,7 +2229,6 @@ $("#releaseProject").addEventListener("click",releaseProject);
 $("#labelsHtmlBtn").addEventListener("click",()=>downloadTextFile('SteelVision_etykiety_czesci.html',labelsHtml(),'text/html;charset=utf-8'));
 
 
-$("#downloadPackHtml").addEventListener("click",()=>{const pm=packProjectMeta(),name=(pm.projectRef||'SteelVision').replace(/[^A-Za-z0-9_-]/g,'_');downloadTextFile(`${name}_Production_Pack.html`,productionPackHtml(),'text/html;charset=utf-8')});
 $("#partsCsvBtn").addEventListener("click",()=>downloadTextFile('SteelVision_czesci_produkcyjne.csv',productionPartsCsv(),'text/csv;charset=utf-8'));
 $("#projectCutCsvBtn").addEventListener("click",()=>downloadTextFile('SteelVision_plan_ciecia_CALY_PROJEKT.csv',projectCutCsv(),'text/csv;charset=utf-8'));
 $("#currentSvgBtn").addEventListener("click",()=>downloadTextFile('SteelVision_rysunek_biezacej_pozycji.svg',currentPlanSvg(),'image/svg+xml;charset=utf-8'));
@@ -2265,7 +2272,7 @@ initProductGrid();
   try{["steelvision-v14","steelvision-v13","steelvision-v12"].forEach(k=>localStorage.removeItem(k))}catch(_e){}
   const saved=null; // Never restore a previous visit automatically.
  if(saved){try{const s=JSON.parse(saved);if(s.state?.items?.length){state=s.state;migrateState();projectIds.forEach(id=>{$("#"+id).value=s.project?.[id]||$("#"+id).value||""});loadForm();setStep(state.step||1);updateAll();return}}catch(e){}}
- state.items=[defaultItem("railing","Balustrada 1",0)];state.items[0].shape="I";state.items[0].segments=[{name:"Front",length:0,angle:0,jointType:"Koniec",jointGap:0}];state.selected=0;loadForm();setStep(1);updateAll()
+ state.detailSheets=[];state.items=[defaultItem("railing","Balustrada 1",0)];state.items[0].shape="I";state.items[0].segments=[{name:"Front",length:0,angle:0,jointType:"Koniec",jointGap:0}];state.selected=0;loadForm();setStep(1);updateAll()
 })();
 
 /* SteelVision v15 — localized customer experience, technical review & 3D interaction */
@@ -2705,7 +2712,7 @@ function v15Overview(l,short=false){const pm=packProjectMeta(),k=(x)=>v15T(x,l),
  return v15Sheet(short?k('client'):k('cover'),body,'cover',`STEELVISION · ${v15E(pm.projectRef||'PROJECT')}`)
 }
 function v15ItemSheet(it,i,l){const k=(x)=>v15T(x,l),meta=v15Properties([[k('qty'),it.qty],[k('finished'),v15Fmt(finishedMbForItem({...it,qty:1}),2,l)+' m'],[k('material'),it.material],[k('finish'),finishName(it.finish)+(it.ral?' · '+it.ral:'')],[k('profiles'),[it.postProfile,it.topProfile,it.bottomProfile].filter(Boolean).join(' / ')],[k('tolerance'),it.tolerance]]),drawings=`<div class="drawing-stack"><div class="drawing-cell"><div class="figure-title">01 · ${v15E(k('plan'))}</div>${assemblyTopSvg(it,i,1100,360)}</div><div class="drawing-cell"><div class="figure-title">02 · ${v15E(k('elevation'))}</div>${assemblyElevationSvg(it,i,1100,360)}</div></div>`;
- return v15Sheet(`${i+1}. ${it.name}`,`${meta}${drawings}<div class="tiny-note">${v15E(k('warning'))}</div>`,'drawing-sheet',`${v15E(k('draw'))} · ${v15E(typeName(it.type))}`)}
+ return v15Sheet(`${i+1}. ${it.name}`,`${meta}${state.detailSheets?.some(e=>e.itemIndex===i)?'<div class="svmissing">'+v15E(l==='pl'?'Schemat kalkulatora. Szczegóły CAD w aneksie rysunków i pakietu produkcyjnego.':l==='de'?'Kalkulationsskizze • CAD-Details im Zeichnungsanhang.':'Estimator sketch • see CAD appendix in drawing package.')+'</div>':studioAppendix(i,l)}${drawings}<div class="tiny-note">${v15E(k('warning'))}</div>`,'drawing-sheet',`${v15E(k('draw'))} · ${v15E(typeName(it.type))}`)}
 function v15ItemParts(it,i,l){
  const k=x=>v15T(x,l),parts=productionPartsForItem(it,i),rows=parts.map(p=>[p.code,p.desc,p.spec,partDimLabel(p),p.totalQty,p.totalMassKg==null?'—':v15Fmt(p.totalMassKg,2,l)+' kg']);
  const perPage=18,totalPages=Math.max(1,Math.ceil(rows.length/perPage));let out='';
@@ -2756,14 +2763,24 @@ function v15DocumentCss(paper,kind){const landscape=kind==='drawings',size=(pape
 @page{size:${size};margin:15mm 12mm 16mm;@bottom-left{content:"STEELVISION · DOCUMENT";color:#788d9b;font-family:Arial,sans-serif;font-size:8px}@bottom-right{content:"PAGE " counter(page) " / " counter(pages);color:#788d9b;font-family:Arial,sans-serif;font-size:8px}}.sheet{break-after:page;page-break-after:always}.sheet:last-child{break-after:auto;page-break-after:auto}.doc-section,.table-scroll{break-inside:auto}@media print{html,body{background:white!important}.toolbar{display:none!important}.pages{width:auto;max-width:none;margin:0;padding:0}.sheet{width:auto;min-height:0;padding:0!important;box-shadow:none!important;border:0!important;margin:0!important}.sheet-title{margin-top:2mm}.part-grid{gap:7mm}.data th,.data td{padding:1.6mm 1.3mm}.drawing-cell svg{max-height:${landscape?'132':'91'}mm}.photo-grid img{max-height:145mm}}
 @media(max-width:700px){.pages{margin:0}.sheet{padding:14px;margin-bottom:10px}.properties{grid-template-columns:1fr 1fr}.data{font-size:8px}.part-grid,.photo-grid{grid-template-columns:1fr}.toolbar{position:static}.metric-grid{grid-template-columns:1fr 1fr}}
 `}
+function studioAppendix(i,lang,paper,kind){
+ const it=state.items[i],sheet=state.detailSheets?.find(e=>e.itemIndex===i),d=sheet?.drawing;
+ const msg=(pl,en,de)=>lang==='en'?en:lang==='de'?de:pl;
+ if(!d)return '<div class="svmissing">'+v15E(msg('Brak zapisanego rysunku Studio. Wymiary z kalkulatora są wstępne.','No saved Studio drawing. Estimator dimensions are preliminary.','Keine Studio-Zeichnung gespeichert. Maße sind vorläufig.'))+'</div>';
+ if(!window.SVDetailer?.studioSheets||!Array.isArray(d.segments)||!d.segments.length)return '<div class="svmissing">STOP • Studio CAD '+(i+1)+' / '+v15E(msg('Nie można odczytać detali','Details unavailable','Details nicht verfügbar'))+'</div>';
+ return window.SVDetailer.studioSheets(d,{item:it,compact:paper==='A4',project:(packProjectMeta().projectRef||'')+' • '+(i+1)+' / '+it.name});
+}
 function v15DocumentHtml(kind='production',l='pl',paper='A4'){
  saveForm();const pm=packProjectMeta(),k=x=>v15T(x,l),typeTitle={client:k('client'),production:k('prod'),drawings:k('draw'),cutting:k('cut')}[kind]||k('prod');let contents='';
  if(kind==='client'){contents=v15Overview(l,true);state.items.forEach((it,i)=>contents+=v15ItemSheet(it,i,l));contents+=v15Issues(l);contents+=v15Photos(l)}
  else if(kind==='drawings'){state.items.forEach((it,i)=>{contents+=v15ItemSheet(it,i,l);contents+=v15PartDetails(it,i,l)});contents+=v15Photos(l)}
  else if(kind==='cutting'){contents=v15Overview(l);contents+=v15Families(l)+v15CutSheets(l)}
  else{contents=v15Overview(l);state.items.forEach((it,i)=>{contents+=v15ItemSheet(it,i,l);contents+=v15ItemParts(it,i,l);contents+=v15AnchorSheet(it,i,l);contents+=v15PartDetails(it,i,l)});contents+=v15Families(l)+v15CutSheets(l)+v15Issues(l)+v15Photos(l)+v15EndSheet(l)}
+ if(kind==='production'||kind==='drawings'){
+  state.items.forEach((it,i)=>{if(state.detailSheets?.some(e=>e.itemIndex===i))contents+=studioAppendix(i,l,paper,kind)});
+ }
  const bar=`<div class="toolbar"><div><b>STEELVISION · ${v15E(typeTitle)}</b> · ${v15E(pm.projectRef||'')} · REV ${v15E(pm.revisionCode||'-')}</div><button type="button" onclick="window.print()">${v15E(k('print'))}</button></div>`;
- return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${v15E(pm.projectRef||'SteelVision')} · ${v15E(typeTitle)} · REV ${v15E(pm.revisionCode||'-')}</title><style>${v15DocumentCss(paper,kind)}</style></head><body>${bar}<main class="pages">${contents}</main></body></html>`
+ return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${v15E(pm.projectRef||'SteelVision')} · ${v15E(typeTitle)} · REV ${v15E(pm.revisionCode||'-')}</title><style>${v15DocumentCss(paper,kind)}${window.SVDetailer?.studioCSS||''}.svmissing{font-size:11px;padding:8px;color:#8a3814;background:#fff2e4;overflow-wrap:anywhere}.doc-section,.paragraph,.status,.part-caption{overflow-wrap:anywhere}.drawing-stack{display:block}.drawing-cell{margin-bottom:3mm}.part-card,.photo-grid figure,.property,.status{break-inside:avoid}@media print{.drawing-cell svg{max-height:${kind==='drawings'?(paper==='A4'?50:90):(paper==='A4'?84:125)}mm}.part-grid{gap:3mm}.sheet-title{break-after:avoid}.sheet-title h1{font-size:18px}.data th,.data td{padding:1.15mm}.part-card svg{max-height:46mm}}</style></head><body>${bar}<main class="pages">${contents}</main></body></html>`
 }
 function v15SafeFileName(){const p=packProjectMeta();return (p.projectRef||p.projectName||'SteelVision').replace(/[^\p{L}\p{N}_-]/gu,'_').slice(0,55)||'SteelVision'}
 function v15ExportSettings(){return {kind:document.getElementById('v15DocType').value,lang:document.getElementById('v15DocLang').value,paper:document.getElementById('v15Paper').value}}
@@ -3652,9 +3669,9 @@ v18LocalizeFlow();
 window.addEventListener('pageshow', event => { if(event.persisted && typeof v14EmptyProject==='function') v14EmptyProject(); });
 </script>
 <link rel="stylesheet" href="/steelvision-detailer.css?v=8">
-<script src="/steelvision-detailer-core.js?v=8" defer></script>
-<script src="/steelvision-detailer-ui.js?v=8" defer></script>
-<script src="/bcore-detailer-integration.js?v=6" defer></script>
+<script src="/steelvision-detailer-core.js?v=9" defer></script>
+<script src="/steelvision-detailer-ui.js?v=9" defer></script>
+<script src="/bcore-detailer-integration.js?v=9" defer></script>
 <script src="/bcore-steelvision-bridge.js?v=20" defer></script>
 </body>
 </html>

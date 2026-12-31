@@ -1,3 +1,4 @@
+import "../../../sales-platform/public/steelvision-detailer-core.js";
 /**
  * SteelVision quotation artefacts. No third-party PDF engine is required.
  * JSON is the lossless editable source; CSV contains every primitive field.
@@ -32,31 +33,33 @@ function csvFromDesign(design: ObjectMap): string {
   const rows = [["Field / Pole", "Value / Wartosc"], ...flatten(design, "design")];
   return "\ufeff" + rows.map((r) => r.map(escapeCsv).join(";")).join("\r\n") + "\r\n";
 }
-function latinText(value: unknown): string {
-  return asText(value).replaceAll("ł", "l").replaceAll("Ł", "L")
-    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^\x20-\x7e]/g, "?");
+// Reserve codes unused by Windows ANSI for Polish glyphs. All PDF streams
+// remain ASCII so byte offsets, text extraction and retries stay deterministic.
+const glyphs="ĄąĆćĘęŁłŃńÓóŚśŹźŻżØ°×–—Δ•";
+const encoding="/Aogonek /aogonek /Cacute /cacute /Eogonek /eogonek /Lslash /lslash /Nacute /nacute /Oacute /oacute /Sacute /sacute /Zacute /zacute /Zdotaccent /zdotaccent /Oslash /degree /multiply /endash /emdash /Delta /bullet";
+function pdfEscape(text:string){
+  return Array.from(text.normalize("NFC")).map(ch=>{
+    const index=glyphs.indexOf(ch);
+    if(index>=0)return "\\"+(128+index).toString(8);
+    if(/[\\()]/.test(ch))return "\\"+ch;
+    if(ch.charCodeAt(0)>=160 && ch.charCodeAt(0)<=255)return "\\"+ch.charCodeAt(0).toString(8);
+    return /[ -~]/.test(ch)?ch:"?";
+  }).join("");
 }
-function pdfEscape(text: string): string {
-  return latinText(text).replaceAll("\\", "\\\\").replaceAll("(", "\\(").replaceAll(")", "\\)");
-}
-function wrap(text: string, width = 100): string[] {
-  const out: string[] = [];
-  for (const logicalLine of latinText(text).split(/\r?\n/)) {
-    const words = logicalLine.split(/\s+/);
-    let line = "";
-    for (let word of words) {
-      while (word.length > width) {
-        if (line) { out.push(line); line = ""; }
-        out.push(word.slice(0, width));
-        word = word.slice(width);
+function wrap(text:string,width=96):string[]{
+  const out:string[]=[];
+  for(const part of text.split(/\r?\n/)){
+    let current="",units=0;
+    for(const char of part){
+      const u=/[WM@%]/.test(char)?1.05:/[A-ZĄĆĘŁŃÓŚŹŻ]/.test(char)?.8:/[il., |:]/.test(char)?.34:.63;
+      if(units+u>Math.min(54,width*.6)){
+        const pos=current.lastIndexOf(" ");
+        if(pos>current.length*.6){out.push(current.slice(0,pos));current=current.slice(pos+1);units=current.length*1.05}
+        else {out.push(current);current="";units=0}
       }
-      if ((line + " " + word).trim().length > width) {
-        out.push(line);
-        line = word;
-      } else line = line ? line + " " + word : word;
+      current+=char;units+=u;
     }
-    out.push(line);
+    out.push(current);
   }
   return out;
 }
@@ -66,7 +69,7 @@ function buildPlanSheets(design: ObjectMap): PlanSheet[] {
   return items.flatMap((entry, index): PlanSheet[] => {
     const item = obj(entry);
     const rawSegments = arr(item.segments);
-    if (!rawSegments.length) return [];
+    if (!rawSegments.length || ["stairs","frame","platform"].includes(String(item.type))) return [];
     const points: number[][] = [[0,0]];
     const labels: string[] = [];
     for (const raw of rawSegments) {
@@ -82,41 +85,50 @@ function buildPlanSheets(design: ObjectMap): PlanSheet[] {
     const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
     const width=Math.max(.15,maxX-minX),height=Math.max(.15,maxY-minY);
     const scale=Math.min(495/width,420/height,150);
-    const tx=(595-width*scale)/2-minX*scale,ty=240+(420-height*scale)/2-minY*scale;
+    const tx=(595-width*scale)/2-minX*scale,ty=95+(420-height*scale)/2-minY*scale;
     const p=(xy:number[])=>[(tx+xy[0]*scale).toFixed(2),(ty+xy[1]*scale).toFixed(2)];
     const from=p(points[0]);
     const geom = ["q","6 w","0.72 0.49 0.29 RG",from[0]+" "+from[1]+" m",
       ...points.slice(1).map(xy=>{const v=p(xy);return v[0]+" "+v[1]+" l"}),
       "S","Q"].join("\n")+"\n";
-    return [{ title:(index+1)+". "+take(item.name||item.type||"Linear element",55),
-      geometry:geom, notes:labels }];
+    return [{ title:"TOP VIEW / RZUT Z GÓRY / "+(index+1),
+      geometry:geom, notes:[take(item.name||item.type,100),...labels] }];
   });
 }
 
-function createPdf(lines: string[], plans: PlanSheet[] = []): Buffer {
-  const wrapped = lines.flatMap((line) => wrap(line));
-  const perPage = 49;
-  const pages: Array<{lines: string[]; graphics?: string}> = [];
-  for (let i = 0; i < wrapped.length; i += perPage) pages.push({lines:wrapped.slice(i, i + perPage)});
-  if (!pages.length) pages.push({lines:["STEELVISION - PROJECT REPORT"]});
-  for(const plan of plans){
-    pages.push({lines:["STEELVISION - TOP VIEW / RZUT Z GORY",plan.title,
-      "SCHEMATIC ONLY - not a fabrication drawing.","",
-      ...plan.notes.slice(0,23)],graphics:plan.geometry});
+function createPdf(lines: string[], plans: PlanSheet[], reference:string): Buffer {
+  const pages:Array<{title:string;lines:string[];graphics?:string}>=[];
+  function append(title:string,notes:string[],geometry=""){
+    let rows:string[]=[];
+    const capacity=()=>!geometry?47:title.startsWith("DETAIL DRAWING")?9:title.startsWith("TOP VIEW")?14:28;
+    const flush=()=>{pages.push({title,lines:rows,graphics:geometry});geometry="";rows=[]};
+    for(const note of notes){
+      const part=wrap(note);
+      if(rows.length&&rows.length+part.length>capacity())flush();
+      for(const row of part){if(rows.length>=capacity())flush();rows.push(row)}
+    }
+    if(rows.length||geometry)flush();
   }
+  append("B-CORE / STEELVISION    •    ZAPYTANIE OFERTOWE",lines);
+  for(const plan of plans)append(plan.title,plan.notes,plan.geometry);
   // Object 1: catalog; 2: page tree; 3: font; pages then content streams.
   const objects: string[] = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [128 "+encoding+"] >> >>",
   ];
   const kids: string[] = [];
   pages.forEach((page, index) => {
     const pageObject = 4 + index * 2, streamObject = pageObject + 1;
     kids.push(pageObject + " 0 R");
-    const stream = "BT\n/F1 9 Tf\n12 TL\n42 789 Td\n" +
+    const header=wrap(page.title,78);
+    const stream = "q 0.09 0.24 0.35 rg 0 771 595 71 re f 1 1 1 rg BT /F1 11 Tf 14 TL 43 804 Td "+
+      header.map(h=>"("+pdfEscape(h)+") Tj T*").join("\n")+" ET Q\n"+
+      "0.09 0.21 0.29 rg BT\n/F1 9 Tf\n14 TL\n43 746 Td\n"+
       page.lines.map((line) => "(" + pdfEscape(line) + ") Tj\nT*\n").join("") +
-      "ET\n" + (page.graphics || "");
+      "ET\n"+(page.graphics||"")+
+      "0.58 0.26 0.12 rg BT /F1 8 Tf 43 39 Td ("+pdfEscape("B-CORE     /     "+reference+"     /     Do weryfikacji • bez skali • wymaga zatwierdzenia przed wykonaniem")+" ) Tj ET\n"+
+      "BT /F1 9 Tf 499 39 Td ("+(index+1)+" / "+pages.length+") Tj ET\n";
     objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] " +
       "/Resources << /Font << /F1 3 0 R >> >> /Contents " + streamObject + " 0 R >>");
     objects.push("<< /Length " + Buffer.byteLength(stream, "ascii") + " >>\nstream\n" + stream + "endstream");
@@ -150,7 +162,7 @@ function reportLines(contact: ObjectMap, design: ObjectMap, reference: string, g
     "CONTACT", "Name: " + take(contact.name), "Email: " + take(contact.email),
     "Phone: " + take(contact.phone),
     "Subject: " + take(contact.category),
-    "Message: " + take(contact.message, 1200),
+    "Message: " + take(contact.message, 10000),
     "",
     "PROJECT",
   ];
@@ -160,11 +172,19 @@ function reportLines(contact: ObjectMap, design: ObjectMap, reference: string, g
     const item = obj(entry);
     lines.push((i + 1) + ". " + take(item.name) + " / " + take(item.type) +
       " | qty " + take(item.qty) + " | shape " + take(item.shape));
-    for (const field of ["material","postProfile","topProfile","bottomProfile","infill",
+    for (const field of ["height","stairSteps","stairRise","stairRun","stairWidth","stairStringers","stairStringerProfile",
+      "frameL","frameW","frameH","platformL","platformW","platformH","gateOpening","gateHeight",
+      "weld","tolerance","material","postProfile","topProfile","bottomProfile","infill",
       "postSpacing","designLineLoad","mountType","anchorType","substrate","finish","engineeringApproval"]) {
-      if (item[field] !== undefined) lines.push("  " + field + ": " + take(item[field]));
+      const required:Record<string,string[]>={stairs:["stairSteps","stairRise","stairRun","stairWidth","stairStringers","stairStringerProfile"],frame:["frameL","frameW","frameH"],platform:["platformL","platformW","platformH"],gate:["gateOpening","gateHeight"]};
+      const dimensions=Object.values(required).flat();
+      const specs=required[String(item.type)]||[];
+      if((dimensions.includes(field)&&!specs.includes(field))||(specs.length&&field==="height"))continue;
+      const unit=["height","stairRise","stairRun","stairWidth","gateHeight","postSpacing"].includes(field)?" cm":
+        ["frameL","frameW","frameH","platformL","platformW","platformH","gateOpening"].includes(field)?" m":"";
+      if (item[field] !== undefined) lines.push("  " + field + ": " + take(item[field])+unit);
     }
-    arr(item.segments).forEach((segment, j) => {
+    if(!["stairs","frame","platform"].includes(String(item.type)))arr(item.segments).forEach((segment, j) => {
       const s = obj(segment);
       lines.push("  Segment " + (j + 1) + ": " + take(s.name) + " / " + take(s.length) +
         " m / angle " + take(s.angle) + " deg / joint " + take(s.jointType) +
@@ -216,194 +236,84 @@ function reportLines(contact: ObjectMap, design: ObjectMap, reference: string, g
   return lines;
 }
 
-/** Converts editable SteelVision Detailer v3 sheets to printable PDF vector
- * geometry. Values are customer-supplied concept dimensions, never approvals. */
+// Shared geometry and schedules, also used by the Studio print command.
+type Cell = number | string;
+type Plate = {mark:string; uses:string[]; mount:{widthMm:number; heightMm:number;
+  plateThicknessMm:number; holeDiaMm:number; holes:Array<{x:number;y:number}>}};
+type Packet = {
+  d: { name:string; productType:string; revision:string; quantity:number; material:string; finish:string;
+    panelType:string; panelThicknessMm:number; topRail:string; bottomRail:string; postProfile:string; heightMm:number };
+  p: { lengthMm:number; mounts: Array<{mark:string; face:string; kind:string; mountTo:string; detail?:string;
+    rotationDeg:number; yawDeg:number; sideOffsetMm:number; projectionMm:number; dropMm:number; xMm:number; zMm:number}> };
+  tables: Array<{title:string;head:string[];rows:Cell[][]}>;
+  plates: Plate[];
+};
+type View = {lines: Array<[number,number,number,number,number]>;
+ circles:Array<[number,number,number]>;texts:Array<[number,number,string]>};
+const studio = (globalThis as typeof globalThis & {SVDetailCore:{
+ workshopPacket:(d:ObjectMap,item:ObjectMap)=>Packet;
+ sheetView:(p:Packet,view:string,plate?:Plate)=>View;
+}}).SVDetailCore;
+
+function vectors(view:View, bottom:number) {
+  const scale=.5, x=(n:number)=>(47+n*scale).toFixed(2), y=(n:number)=>(bottom+n*scale).toFixed(2);
+  const out=["q"];
+  const colors=["0.07 0.26 0.38 RG 1.15 w","0.64 0.24 0.08 RG 0.78 w","0.45 0.55 0.6 RG 0.5 w"];
+  let last=-1;
+  for (const [a,b,u,v,k] of view.lines) {
+    if(last!==k) {out.push(colors[k]);last=k}
+    out.push(x(a)+" "+y(b)+" m "+x(u)+" "+y(v)+" l S");
+  }
+  out.push(colors[0],"0.75 w");
+  for(const [a,b,r] of view.circles){
+    const t=.55228475*r;
+    const c=(i:number,j:number)=>x(a+i)+" "+y(b+j);
+    out.push(c(r,0)+" m",c(r,t),c(t,r),c(0,r)+" c",c(-t,r),c(-r,t),c(-r,0)+" c",
+      c(-r,-t),c(-t,-r),c(0,-r)+" c",c(t,-r),c(r,-t),c(r,0)+" c S");
+  }
+  out.push("0.52 0.19 0.08 rg");
+  for(const [a,b,t] of view.texts)
+    out.push("BT /F1 8 Tf "+x(a-t.length*4.4)+" "+y(b)+" Td ("+pdfEscape(t)+") Tj ET");
+  return out.join("\n")+"\nQ\n";
+}
 function buildDetailerSheets(design: ObjectMap): PlanSheet[] {
-  const raw = arr(obj(design.state).detailSheets).slice(0, 60);
-  const N = (v: unknown, min: number, max: number, fallback = min) => {
-    const n = Number(v);
-    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
-  };
-  const P = (n: number) => n.toFixed(2);
-  const line = (x1: number, y1: number, x2: number, y2: number) =>
-    `${P(x1)} ${P(y1)} m ${P(x2)} ${P(y2)} l S`;
-  const rect = (x: number, y: number, w: number, h: number) =>
-    `${P(x)} ${P(y)} ${P(w)} ${P(h)} re S`;
-  const circle = (x: number, y: number, radius: number) => {
-    const r = Math.max(.7, radius), k = 0.55228474983 * r;
-    return `${P(x+r)} ${P(y)} m ${P(x+r)} ${P(y+k)} ${P(x+k)} ${P(y+r)} ${P(x)} ${P(y+r)} c ` +
-      `${P(x-k)} ${P(y+r)} ${P(x-r)} ${P(y+k)} ${P(x-r)} ${P(y)} c ` +
-      `${P(x-r)} ${P(y-k)} ${P(x-k)} ${P(y-r)} ${P(x)} ${P(y-r)} c ` +
-      `${P(x+k)} ${P(y-r)} ${P(x+r)} ${P(y-k)} ${P(x+r)} ${P(y)} c S`;
-  };
-  const label = (x: number, y: number, size: number, value: unknown) =>
-    `BT /F1 ${size} Tf ${P(x)} ${P(y)} Td (${pdfEscape(take(value, 120))}) Tj ET`;
-  const holeCoordinates = (entry: ObjectMap,w:number,h:number,n:number,dia:number) => {
-    const manual=arr(entry.holePoints).slice(0,16).map(obj)
-      .filter(p=>Number.isFinite(Number(p.x))&&Number.isFinite(Number(p.y)));
-    if(manual.length)return manual.map(p=>({x:N(p.x,0,w,0),y:N(p.y,0,h,0)}));
-    const edge=Math.max(0,Math.min(N(entry.holeEdgeMm,0,300,10),w/2-dia/2,h/2-dia/2));
-    const pattern=take(entry.holePattern||"auto",12),grid=pattern==="grid"||(pattern==="auto"&&n>=4),cols=grid?Math.ceil(n/2):Math.max(1,n),rows=grid?2:1;
-    const usedX=Math.max(0,w-2*Math.max(edge,dia/2+2)),usedY=Math.max(0,h-2*Math.max(edge,dia/2+2));
-    return Array.from({length:n},(_,i)=>{
-      const col=grid?i%cols:i,row=grid?Math.floor(i/cols):0;
-      const x=cols===1?w/2:pattern==="auto"&&!grid?w*(col+1)/(cols+1):(w-usedX)/2+usedX*col/(cols-1);
-      const y=rows===1?h/2:(h-usedY)/2+usedY*row/(rows-1);
-      return {x,y};
+  const state=obj(design.state), items=arr(state.items);
+  return arr(state.detailSheets).slice(0,60).flatMap((sheet,idx):PlanSheet[]=>{
+    const s=obj(sheet),raw=obj(s.drawing),i=Number(s.itemIndex);
+    if(raw.app!=="steelvision-detailer" || raw.schema!==3 || !arr(raw.segments).some(v=>Number(obj(v).lengthMm)>0))
+      return [{title:"CHECK DRAWING "+(idx+1),notes:["Unsupported drawing or missing dimensions. Check JSON before proceeding."],geometry:""}];
+    const packet=studio.workshopPacket(raw,obj(items[i]));
+    const {d,p,plates,tables}=packet;
+    const tag=" / "+(i+1)+" / REV "+take(d.revision,15);
+    const caption=take(d.name,180)+" | "+d.quantity+" kpl. | "+d.material+" | "+d.finish;
+    const out:PlanSheet[]=[{
+      title:"DETAIL DRAWING / "+d.productType.toUpperCase()+tag,
+      notes:[caption,"Length: "+Number(p.lengthMm.toFixed(3))+" mm | Elevation: "+d.heightMm+" mm",
+        "Infill / wypelnienie: "+d.panelType+(d.panelType==="Brak"?"":" / "+d.panelThicknessMm+" mm"),
+        "Rozwinięcie i rzut osi. X od początku rozwinięcia, Z od poziomu 0. Wymiary w mm, bez skali."],
+      geometry:vectors(studio.sheetView(packet,"front"),357)+vectors(studio.sheetView(packet,"plan"),95)
+    }];
+    for(const t of tables){
+      const title=t.title.startsWith("Profile dodatkowe")?"EXTRA TOP PROFILES":t.title;
+      out.push({title:title+tag,notes:[t.head.join("  /  "),...t.rows.map(r=>r.join("  /  "))],geometry:""});
+    }
+    if(p.mounts.length)out.push({
+      title:"MOUNTING SCHEDULE / MOUNTING DETAIL"+tag,geometry:"",
+      notes:["Orientation in assembly / mm. ROT = obrót, YAW = azymut. Mocowania wg detali D.",
+        ...p.mounts.map(m=>m.mark+" / "+(m.detail||"-")+" / "+m.kind+" / face "+m.face+
+         " / target "+m.mountTo+" / X "+m.xMm+" / Z "+m.zMm+" / ROT "+m.rotationDeg+"° / YAW "+m.yawDeg+"° / bok "+m.sideOffsetMm)]
     });
-  };
-  return raw.flatMap((sheet, idx): PlanSheet[] => {
-    const s = obj(sheet), d = obj(s.drawing);
-    if (d.app !== "steelvision-detailer" || d.schema !== 3) return [];
-    const segments = arr(d.segments).slice(0, 30).map(obj).filter(x => Number(x.lengthMm)>0);
-    if (!segments.length) return [];
-    const total = segments.reduce((sum, x) => sum + N(x.lengthMm, 50, 30000), 0);
-    if (!Number.isFinite(total) || total <= 0) return [];
-    const h = N(d.heightMm, 350, 3500, 1120), objects = arr(d.objects).slice(0, 400).map(obj);
-    const extraProfiles=arr(d.extraProfiles).slice(0,40).map(obj);
-    const profileHeight=(v:unknown)=>{const m=String(v||"").match(/^\\d+(?:\\.\\d+)?[xX×](\\d+(?:\\.\\d+)?)/);return m?Number(m[1]):40;};
-    const extraTop=Math.max(h,...extraProfiles.map(p=>h+N(p.gapMm,-500,2000,80)+profileHeight(p.profile)));
-    const product = take(d.productType||s.productType||"railing",20), railFamily = ["railing","fence","screen","custom"].includes(product);
-    const scale = Math.min(475 / total, 184 / Math.max(h,extraTop)), X = (x: number) => 54 + x * scale;
-    const Y = (z: number) => 363 + z * scale;
-    const commands = ["q", "0.10 0.34 0.53 RG", "0.8 w", label(50, 655, 12, "STEELVISION - DETAIL DRAWING / "+product.toUpperCase()),
-      label(50, 642, 8, "Front unfolded elevation - dimensions in mm (concept only)"),
-      ...(railFamily ? [rect(X(0),Y(0),total*scale,h*scale),
-      line(X(0),Y(h-90),X(total),Y(h-90)),line(X(0),Y(60),X(total),Y(60))] : [line(X(0),Y(0),X(total),Y(0))]),
-      "0.06 0.47 0.66 RG", "1.4 w"];
-    let posts=0,fixings=0;
-    for (const entry of objects) {
-      const kind=String(entry.kind||""),x=N(entry.xMm,0,total,0),z=N(entry.zMm,-1000,5000,0);
-      if(kind==="post"){
-        posts++;
-        commands.push(line(X(x),Y(0),X(x),Y(h)));
-      }
-      if (["plate","under","wall"].includes(kind)) {
-        fixings++;
-        const w=N(entry.plateWidthMm,10,1000,120),ht=N(entry.plateHeightMm,10,1000,25),n=Math.floor(N(entry.holeCount,0,16,2)),diam=N(entry.holeDiaMm,0,120,10);
-        const cx=X(x),cy=Y(z),pw=Math.max(2,w*scale),ph=Math.max(2,ht*scale);
-        const angle=N(entry.rotationDeg,-360,360,0)*Math.PI/180,c=Math.cos(angle),si=Math.sin(angle);
-        const center=(localX:number,localY:number) => [cx+localX*c*scale-localY*si*scale,cy+localX*si*scale+localY*c*scale];
-        const corners=[[-w/2,-ht/2],[w/2,-ht/2],[w/2,ht/2],[-w/2,ht/2]].map(([x,y])=>center(x,y));
-        for(let j=0;j<4;j++)commands.push(line(corners[j][0],corners[j][1],corners[(j+1)%4][0],corners[(j+1)%4][1]));
-        for(const hole of holeCoordinates(entry,w,ht,n,diam)){
-          const xy=center(hole.x-w/2,hole.y-ht/2);
-          commands.push(circle(xy[0],xy[1],Math.max(.8,diam*scale/2)));
-        }
-        if(kind==="under")commands.push(line(cx,Y(0),cx,Y(-N(entry.dropMm,0,1500,170))));
-      }
-      if(kind==="support")commands.push(line(X(x),Y(0),X(x),Y(-N(entry.dropMm,0,1500,170))));
-      if(["beam","brace","step"].includes(kind))commands.push(line(X(x),Y(z),X(Math.min(total,x+N(entry.spanMm,0,30000,750))),Y(z+N(entry.riseMm,-3000,3000,0))));
-      if(kind==="panel"&&d.panelType!=="Brak")commands.push(rect(X(x),Y(z),Math.max(2,N(entry.spanMm,0,30000,600)*scale),Math.max(2,Math.abs(N(entry.riseMm,-3000,3000,300))*scale)));
-      if(kind==="hinge")commands.push(circle(X(x),Y(z),Math.max(2,N(entry.holeDiaMm,0,120,10)*scale/2)));
+    for(const plate of plates){
+      const m=plate.mount;
+      out.push({title:"DIMENSIONED MOUNT PLATE "+plate.mark+tag,
+        geometry:vectors(studio.sheetView(packet,"plate",plate),100),
+        notes:[m.widthMm+" × "+m.heightMm+" × "+m.plateThicknessMm+" mm   /   "+plate.uses.length*d.quantity+" szt.   /   "+m.holes.length+" otw.",
+         "Hole coordinates from left / BOTTOM plate edges, mm. X w prawo, Y do góry. Widok bez obrotu.",
+         ...m.holes.map((o,j)=>"H"+(j+1)+"    X "+o.x+"    /    Y "+Number((m.heightMm-o.y).toFixed(3))+
+          "    /    Ø"+m.holeDiaMm+"    /    od góry "+o.y),
+         "Zastosowanie: "+plate.uses.join(", ")]});
     }
-    // Extra rail profiles from the same source as the interactive sketch and 3D.
-    for(const p of extraProfiles){
-      const from=N(p.fromMm,0,total,0),to=N(p.toMm,0,total,total);
-      if(to<=from)continue;
-      const z=h+N(p.gapMm,-500,2000,80)+profileHeight(p.profile)/2;
-      commands.push("0.68 0.39 0.17 RG","2.0 w",line(X(from),Y(z),X(to),Y(z)));
-    }
-    commands.push("0.72 0.32 0.17 RG","0.6 w",line(X(0),334,X(total),334),line(X(0),330,X(0),338),line(X(total),330,X(total),338),
-      label(215,324,10,`${Math.round(total)} mm`),label(50,613,9,`Posts: ${posts} | Mountings: ${fixings} | Height: ${Math.round(h)} mm`));
-    // Plan view follows the true segment angles, not just the unfolded length.
-    const points: number[][]=[[0,0]];
-    for(const seg of segments){const prev=points[points.length-1];const a=N(seg.angleDeg,-360,360)*Math.PI/180,l=N(seg.lengthMm,50,30000);
-      points.push([prev[0]+l*Math.cos(a),prev[1]+l*Math.sin(a)]);}
-    const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
-    const sx=Math.max(1,Math.max(...xs)-Math.min(...xs)),sy=Math.max(1,Math.max(...ys)-Math.min(...ys));
-    const factor=Math.min(320/sx,100/sy,1);const xx=(v:number)=>100+(v-Math.min(...xs))*factor, yy=(v:number)=>195+(v-Math.min(...ys))*factor;
-    commands.push("0.18 0.43 0.59 RG","1.5 w",label(50,303,10,"PLAN VIEW / RZUT Z GORY"));
-    for(let i=1;i<points.length;i++)commands.push(line(xx(points[i-1][0]),yy(points[i-1][1]),xx(points[i][0]),yy(points[i][1])));
-    const firstFixing=objects.find(o=>["plate","under","wall"].includes(String(o.kind)));
-    if(firstFixing){const w=N(firstFixing.plateWidthMm,10,1000,120),ht=N(firstFixing.plateHeightMm,10,1000,25),n=Math.floor(N(firstFixing.holeCount,0,16,2)),diam=N(firstFixing.holeDiaMm,0,120,10);
-      const sc=Math.min(100/w,30/ht,2);
-      const rw=w*sc,rh=ht*sc,x=460-rw/2,y=225;
-      commands.push(label(402,303,10,"MOUNTING DETAIL (sample)"),rect(x,y,rw,rh));
-      for(const hole of holeCoordinates(firstFixing,w,ht,n,diam))
-        commands.push(circle(x+hole.x*sc,y+hole.y*sc,Math.max(1,diam*sc/2)));
-      commands.push(label(402,207,8,`${Math.round(w)} x ${Math.round(ht)} mm / ${n} x dia ${Math.round(diam)} mm`));
-    }
-    commands.push(label(50,120,8,"NOT APPROVED FOR FABRICATION. ENGINEER: verify loads, anchors, welds and concrete."),"Q");
-    const detailedMounts = objects.filter(o => ["plate","wall","under","support","hinge"].includes(String(o.kind)));
-    const schedules: PlanSheet[] = [];
-    // Every fixing is represented by kind, face, X/Z, plate and hole geometry.
-    // Keep pagination bounded: full lossless schedule always remains in JSON/CSV.
-    const perSchedule = 19, maxPages = 22, countPages = Math.min(maxPages,Math.ceil(detailedMounts.length/perSchedule));
-    for (let page=0;page<countPages;page++) {
-      const rows = detailedMounts.slice(page*perSchedule,(page+1)*perSchedule).map((o,j) =>
-        String(page*perSchedule+j+1).padStart(2,"0") + " " +
-        take(o.label||o.kind,28) + " / "+take(o.kind,14) + " / face "+take(o.face||"front",12) +
-        " / X "+Math.round(N(o.xMm,0,total,0)) + " / Z "+Math.round(N(o.zMm,-1000,5000,0)) +
-        " / "+Math.round(N(o.plateWidthMm,10,1000,120))+"x"+Math.round(N(o.plateHeightMm,10,1000,25))+
-        " / "+Math.floor(N(o.holeCount,0,16,2))+"x dia"+Math.round(N(o.holeDiaMm,0,120,10))+
-        " / projection "+Math.round(N(o.projectionMm,0,2000,0))+
-        " / drop "+Math.round(N(o.dropMm,0,1500,0))+
-        " / ROT "+Math.round(N(o.rotationDeg,-360,360,0))+"deg / YAW "+Math.round(N(o.yawDeg,-360,360,0))+"deg"+
-        " / t "+Math.round(N(o.plateThicknessMm,1,40,6))+" mm / target "+take(o.mountTo||"profile",12)+
-        " / lateral "+Math.round(N(o.sideOffsetMm,-1000,1000,0))+
-        (o.assemblyId?" / group "+take(o.assemblyId,14)+" "+take(o.assemblySide,6):""));
-      if(page===countPages-1&&detailedMounts.length>perSchedule*maxPages)
-        rows.push("Further "+(detailedMounts.length-perSchedule*maxPages)+" fixings: see attached JSON/CSV.");
-      schedules.push({
-        title:"STEELVISION DETAILER - MOUNTING SCHEDULE "+(page+1)+"/"+countPages,
-        geometry:"",
-        notes:["Product "+product+": "+take(d.name||s.itemName||"Drawing",48), "All coordinates in mm (unfolded station); concept only.",
-          ...rows,"No automatic approval of wall/slab anchors or welds."]
-      });
-    }
-    if(extraProfiles.length) {
-      const railPages=Math.ceil(extraProfiles.length/16);
-      for(let page=0;page<railPages;page++)schedules.push({
-        title:"STEELVISION - EXTRA TOP PROFILES "+(page+1)+"/"+railPages,
-        geometry:"",
-        notes:["Extra profiles are part of the same editable 2D / 3D project.",
-          ...extraProfiles.slice(page*16,(page+1)*16).map((p,i)=>
-            String(page*16+i+1)+". "+take(p.label||"Extra rail",36)+" / "+take(p.profile,24)+
-            " / FROM "+Math.round(N(p.fromMm,0,total,0))+" mm / TO "+Math.round(N(p.toMm,0,total,total))+
-            " mm / GAP "+Math.round(N(p.gapMm,-500,2000,80))+" mm / SIDE "+Math.round(N(p.sideMm,-1000,1000,0))+" mm"),
-          "Verify connections, spacing, supports and load transfer before fabrication."]
-      });
-    }
-    // Automatically dimensioned, unique mounting plate sheets. X/Y hole axes
-    // are measured in plate-local coordinates, independent of assembly rotation.
-    const unique=new Map<string,ObjectMap>();
-    for(const e of detailedMounts.filter(x=>["plate","wall","under","hinge"].includes(String(x.kind)))){
-      const key=[e.kind,e.plateWidthMm,e.plateHeightMm,e.plateThicknessMm,e.holeDiaMm,e.holeCount,e.holePattern,e.holeEdgeMm,
-        JSON.stringify(arr(e.holePoints).slice(0,16))].join("|");
-      if(!unique.has(key))unique.set(key,e);
-    }
-    let detailNo=0;
-    for(const e of Array.from(unique.values()).slice(0,35)){
-      const w=N(e.plateWidthMm,10,1000,120),h=N(e.plateHeightMm,10,1000,25),
-        count=Math.floor(N(e.holeCount,0,16,2)),dia=N(e.holeDiaMm,0,120,10),
-        points=holeCoordinates(e,w,h,count,dia),scale=Math.min(270/w,115/h,4),
-        x=190-w*scale/2,y=260-h*scale/2;
-      const geom=[ "q","0.11 0.37 0.53 RG","1.8 w",rect(x,y,w*scale,h*scale),
-        ...points.map(p=>circle(x+p.x*scale,y+p.y*scale,Math.max(1,dia*scale/2))),
-        "0.65 0.31 0.13 RG",line(x,y-25,x+w*scale,y-25),
-        line(x,y-30,x,y-18),line(x+w*scale,y-30,x+w*scale,y-18),
-        label(x+w*scale/2-28,y-44,10,Math.round(w)+" mm"),
-        line(x+w*scale+25,y,x+w*scale+25,y+h*scale),
-        label(x+w*scale+35,y+h*scale/2,10,Math.round(h)+" mm"),"Q"].join("\n")+"\n";
-      schedules.push({title:"STEELVISION - DIMENSIONED MOUNT PLATE "+(++detailNo),geometry:geom,notes:[
-        "Mount type: "+take(e.kind,20)+" | plate "+w+" x "+h+" x "+Math.round(N(e.plateThicknessMm,1,40,6))+" mm | "+count+" x diameter "+dia+" mm",
-        "Orientation in assembly: "+Math.round(N(e.rotationDeg,-360,360,0))+" deg; yaw "+Math.round(N(e.yawDeg,-360,360,0))+
-        " deg; target "+take(e.mountTo||"profile",12)+"; side "+take(e.face||"front",12)+
-        "; lateral "+Math.round(N(e.sideOffsetMm,-1000,1000,0))+" mm",
-        "Hole coordinates from left / BOTTOM plate edges, mm (local axes):",
-        ...points.map((p,i)=>"  Hole "+(i+1)+": X "+p.x.toFixed(1)+" / Y "+(h-p.y).toFixed(1)+" / dia "+dia),
-        "Not a structural approval: verify spacing, anchors, edge distances and welds."
-      ]});
-    }
-    return [{title:`SteelVision Detailer v4 ${product} - ${idx+1}. ${take(d.name||s.itemName||"Drawing",45)}`,
-      geometry:commands.join("\n")+"\n",
-      notes:[`Qty: ${N(d.quantity,1,100,1)} | Rev: ${take(d.revision||"A",12)} | Finish: ${take(d.finish,50)}`,
-        `Length: ${Math.round(total)} mm | Elevation: ${Math.round(h)} mm`,
-        `Infill / wypelnienie: ${take(d.panelType||"Brak",60)}`,
-        `Profile top/bottom: ${take(d.topRail,30)}/${take(d.bottomRail,30)}, post: ${take(d.postProfile,30)}`,
-        `Attachment locations and holes must be checked against site and material.`]},
-      ...schedules];
+    return out;
   });
 }
 export function steelAttachments(contact: ObjectMap, design: ObjectMap, reference: string) {
@@ -415,7 +325,7 @@ export function steelAttachments(contact: ObjectMap, design: ObjectMap, referenc
     ? new Date(report.createdAt).toISOString() : "1970-01-01T00:00:00.000Z";
   const json = JSON.stringify({ reference, contact, design, generatedAt: date }, null, 2);
   const csv = csvFromDesign({ reference, contact, ...design });
-  const pdf = createPdf(reportLines(contact, design, reference, date), [...buildPlanSheets(design), ...buildDetailerSheets(design)]);
+  const pdf = createPdf(reportLines(contact, design, reference, date), [...buildPlanSheets(design), ...buildDetailerSheets(design)],prefix.slice(0,32));
   return [
     { filename: prefix + "_SteelVision_Report.pdf", content: pdf.toString("base64") },
     { filename: prefix + "_SteelVision_Full_Data.csv", content: Buffer.from(csv, "utf8").toString("base64") },

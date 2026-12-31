@@ -11,6 +11,7 @@ const mime={".html":"text/html; charset=utf-8",".js":"text/javascript; charset=u
   ".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp",".woff":"font/woff",".woff2":"font/woff2"};
 if(!existsSync(path.join(root,"bcore-steelvision.html")))throw Error("Build first: public assets missing");
 let testQuote=null;
+const documents=new Map();
 let quoteMode=false;
 let fallbackMode=false;
 const automationSteel="<script>\nwindow.addEventListener(\"load\",()=>{\n  try {\n    state.items[0].shape=\"I\";\n    state.items[0].segments=[{name:\"Front\",length:3.76,angle:0,jointType:\"Koniec\",jointGap:0}];\n    document.getElementById(\"projectName\").value=\"B-CORE QA BROWSER TEST\";\n    document.getElementById(\"projectRef\").value=\"QA-376\";\n    updateAll();\n    setTimeout(()=>document.getElementById(\"bcoreSteelVisionV19Quote\").click(),150);\n  } catch(error) { document.body.dataset.qaError=String(error); }\n});\n</script>";
@@ -64,6 +65,19 @@ window.addEventListener("load",()=>{
        !saved.objects.some(o=>o.kind==="wall"&&o.rotationDeg===37&&o.yawDeg===25))
       throw Error("Cannot save extra top rail geometry | "+JSON.stringify({saved:!!saved,bracket:saved?.objects?.filter(x=>x.assemblyId).map(x=>({k:x.kind,group:x.assemblyId})).slice(-10),panel:saved?.panelType,panels:saved?.objects?.filter(x=>x.kind==="panel").length,gap:saved?.extraProfiles?.[0]?.gapMm,infill:state.items[0].infill,wall:saved?.objects?.filter(x=>x.kind==="wall").map(x=>({r:x.rotationDeg,y:x.yawDeg})),dialog:document.getElementById("bcDetailerDialog")?.open}));
     const sketchGeometry=SVDetailCore.sceneFrom(saved);
+    const revision=currentProjectHash();
+    const before=saved.objects[0].xMm;
+    saved.objects[0].xMm+=1;
+    if(revision===currentProjectHash())throw Error("CAD not tracked by revision");
+    saved.objects[0].xMm=before;
+    for(const [name,html] of [["studio",SVDetailer.fabricationHTML(saved)],
+        ["drawings",v15DocumentHtml("drawings","pl","A4")],["production",v15DocumentHtml("production","pl","A4")]]){
+      const built=new DOMParser().parseFromString(html,"text/html");
+      if(!built.querySelector(".svdoc")||!built.body.textContent.includes("17.5")||!built.body.textContent.includes("Zespoły"))
+        throw Error(name+" missing CAD details");
+      const req=new XMLHttpRequest();
+      req.open("POST","/qa-sheet/"+name,false);req.send(html);
+    }
     const sceneGeometry=buildGeom(state.items[0]);
     if(sketchGeometry.lines.length!==sceneGeometry.lines.length ||
        sketchGeometry.plates.length!==sceneGeometry.plates.length)
@@ -104,9 +118,16 @@ window.addEventListener("load",async()=>{
       }
       document.getElementById("bcSaveDetails").click();
       const drawing=state.detailSheets?.find(sheet=>sheet.itemIndex===0)?.drawing;
+      if(type==="stairs"&&Math.abs(drawing.heightMm-item.stairSteps*item.stairRise*10)>.01)
+        throw Error("Studio stair rise does not match estimator");
       if(!drawing||drawing.productType!==type||drawing.objects.length<2)
         throw Error("Wrong product-specific drawing for "+type+": "+drawing?.productType);
     }
+    document.querySelector("#dupItem").click();
+    if(state.detailSheets.length!==2)throw Error("Duplicate lost drawing");
+    state.selected=0;
+    document.querySelector("#delItem").click();
+    if(state.detailSheets.length!==1||state.detailSheets[0].itemIndex!==0)throw Error("Wrong sheet after deletion");
     const marker=document.createElement("div");
     marker.id="bcore-qa-all-8-categories-passed";
     marker.textContent="V4 STUDIO CATEGORIES VERIFIED";
@@ -120,6 +141,11 @@ const fallbackInterceptor="<script>\n(function(){\nconst native=HTMLFormElement.
 const server=createServer(async(req,res)=>{
   try {
     const u=new URL(req.url||"/","http://localhost");
+    if(req.method==="POST"&&u.pathname.startsWith("/qa-sheet/")){
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      documents.set(u.pathname.split("/").pop(),Buffer.concat(chunks).toString("utf8"));
+      res.writeHead(200);res.end("ok");return;
+    }
     if(fallbackMode&&req.method==="POST"&&u.pathname==="/api/steel-enquiries/prepare-attachments"){
       const attachments=[
         {filename:"QA-geometry.pdf",content:Buffer.from("%PDF-1.4\nQA report\n").toString("base64")},
@@ -236,6 +262,24 @@ try{
      testQuote?.design?.state?.items?.[0]?.segments?.[0]?.length!==3.76)
     throw Error("Drawing/fixings were not carried through the original e-mail RFQ flow: "+JSON.stringify(sheets||[]).slice(0,1000));
   console.log("PASS browser: edited wall fixing and detailSheets reach the existing RFQ endpoint");
+  if(documents.size!==3)throw Error("Expected Studio A3, drawings and production A4");
+  const {writeFileSync,readFileSync}=await import("node:fs");
+  for(const [name,html] of documents){
+    const temp=mkdtempSync(path.join(os.tmpdir(),"bcore-print-"));
+    try{
+      const input=path.join(temp,"print.html"),output=path.join(temp,"print.pdf");
+      writeFileSync(input,html);
+      const result=spawnSync(browser,["--headless=new","--no-sandbox","--disable-gpu","--no-first-run",
+        "--user-data-dir="+temp+"/chrome","--no-pdf-header-footer","--print-to-pdf="+output,"file://"+input],{timeout:40000});
+      if(result.status!==0)throw Error("PDF print failed "+name);
+      const pdf=readFileSync(output).toString("latin1");
+      const pages=(pdf.match(/\/Type\s*\/Page\b/g)||[]).length;
+      const logical=(html.match(/<section class="svdoc/g)||[]).length;
+      if(!pdf.startsWith("%PDF")||!logical||pages<logical||name==="studio"&&pages!==logical)
+        throw Error("Unexpected page count: "+name+" "+pages+" / "+logical);
+      console.log("PASS printed "+name+" PDF: "+pages+" pages incl. "+logical+" CAD sheets");
+    }finally{rmSync(temp,{force:true,recursive:true})}
+  }
   const categoryDom=await check("v4 product-specific editor in all eight categories",
     "/bcore-steelvision.html?bcore_qa=categories",["id=\"bcore-qa-all-8-categories-passed\""]);
   if(categoryDom.includes("data-qa-error="))throw Error("Category UI error: "+categoryDom.match(/data-qa-error="[^"]{0,500}"/)?.[0]);

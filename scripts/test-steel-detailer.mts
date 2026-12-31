@@ -354,7 +354,7 @@ test('v7 HTML/CSS exposes exact editable detail dialog and category defaults',()
   assert.ok(ui.includes(marker),marker);
  }
  assert.ok(css.includes('.sv-detail-layout')&&css.includes('sv-detail-hole-table'));
- assert.ok(html.includes('steelvision-detailer-ui.js?v=8'));
+ assert.ok(html.includes('steelvision-detailer-ui.js?v=9'));
  assert.equal((html.match(/bcore-steelvision-bridge\.js/g)||[]).length,1);
 });
 test('v7 mail package carries manual hole layouts, mounting side and exact X/Y coordinates in PDF and CSV',()=>{
@@ -428,7 +428,7 @@ test('v8: advanced calculator has quick configuration and authoritative CAD moun
  assert.ok(core.includes('function setInfill'));
  assert.ok(html.includes('CAD · wspornik pionowy'));
  assert.ok(html.includes('if(detail&&Array.isArray(detail.objects))'));
- assert.ok(html.includes('steelvision-detailer-ui.js?v=8'));
+ assert.ok(html.includes('steelvision-detailer-ui.js?v=9'));
  assert.ok(integration.includes("if(drawing.panelType==='Brak')it.infill='none'"));
  assert.ok(integration.includes('select.value=it.infill'),'form must not override CAD removal during updateAll');
  assert.equal((html.match(/bcore-steelvision-bridge\.js/g)||[]).length,1);
@@ -450,4 +450,49 @@ test('v8: email package receives explicit no-infill and both underside fixing ta
  const csv=Buffer.from(files[1].content,'base64').toString('utf8');
  assert.ok(csv.includes('assemblyId'));
  assert.ok(csv.includes('underside'));
+});
+
+test('v9 bottom datum agrees in DXF, model, drawing and attached report',()=>{
+ const d=C.productPreset('gate'),o=d.objects.find((v:any)=>v.kind==='wall');
+ Object.assign(o,{plateWidthMm:160,plateHeightMm:90,holeCount:4,holePoints:[{x:20,y:14.5},{x:140,y:65.25}]});
+ const pk=C.workshopPacket(d),plate=pk.plates.find((v:any)=>v.mount.widthMm===160);
+ assert.equal(plate.mount.holeCount,2);
+ assert.equal(C.mountPoints2D(o).holes[0].z,o.zMm+30.5);
+ const hole=C.sceneFrom(d).anchors.find((a:any)=>a.mountId===o.id);
+ assert.ok(Math.abs(hole.p[2]*1000-o.zMm-30.5)<.001);
+ const v=C.sheetView(pk,'plate',plate);
+ assert.ok(v.circles[0][1]>v.circles[1][1]);
+ const source={state:{items:[{type:'gate'}],detailSheets:[{itemIndex:0,drawing:d}]}};
+ const pdf=Buffer.from(steelAttachments(contact,source,'BCS-QA9')[0].content,'base64').toString('ascii');
+ assert.match(pdf,/Y 75\.5 /);assert.match(pdf,/Y 24\.75 /);
+ assert.equal(C.validate(d).filter((x:any)=>x.code==='HOLE_COLLISION').length,0);
+ o.holePoints[1]={x:23,y:15};
+ assert.ok(C.validate(d).some((x:any)=>x.level==='error'&&x.code==='HOLE_COLLISION'));
+ o.holePoints[1]={x:1,y:15};
+ assert.ok(C.validate(d).some((x:any)=>x.level==='error'&&x.code==='HOLE_OUTSIDE'));
+});
+test('v9 no omitted drawing variants, phantom rails, or support plates',()=>{
+ const d=C.productPreset('stairs',{steps:20,heightMm:3600,lengthMm:5600});
+ assert.equal(d.heightMm,3600);
+ const pk=C.workshopPacket(d);
+ assert.ok(!pk.p.pieces.some((x:any)=>/Profil (górny|dolny)/.test(x.label)));
+ assert.equal(pk.p.pieces.filter((x:any)=>x.label.startsWith('Stopień')).length,20);
+ assert.equal(pk.plates.length,0);
+ assert.equal(pk.p.pieces.find((x:any)=>x.label.includes('Policzek')).lengthMm,C.rnd(Math.hypot(3600,5600),3));
+ for(let j=0;j<39;j++)d.objects.push({kind:'plate',id:'X'+j,plateWidthMm:150+j,holeCount:1});
+ const files=steelAttachments(contact,{state:{items:[{type:'stairs'}],detailSheets:[{itemIndex:0,drawing:d}]}},'QA-D39');
+ assert.match(Buffer.from(files[0].content,'base64').toString('ascii'),/DIMENSIONED MOUNT PLATE D39/);
+});
+test('v9 Studio sheets support all products, long labels, and escaped project notes',()=>{
+ const ctx:any={SVDetailCore:C};
+ runInNewContext(read('steelvision-detailer-ui.js'),ctx);
+ for(const family of Object.keys(C.PRODUCT_TYPES)){
+  const d=C.insertUndersideBracket(C.productPreset(family),1000).drawing;
+  d.notes=['<script>unsafe</script>'];
+  const html=ctx.SVDetailer.fabricationHTML(d);
+  assert.match(html,/Położenie|położenie/);assert.match(html,/Od góry/);assert.match(html,/Y od dołu/);
+  assert.ok(html.includes('&lt;script&gt;')&&!html.includes('<script>'));
+  assert.ok(!/NaN|undefined|Infinity/.test(html),family);
+  assert.ok(C.drawingConflicts({type:family,qty:d.quantity+1},d).length);
+ }
 });

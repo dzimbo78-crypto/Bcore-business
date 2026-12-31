@@ -8,23 +8,27 @@ let editor=null,activeIndex=0,baseline='';const $=id=>document.getElementById(id
 const T=(pl,en,de)=>{const l=typeof svPreferences==='undefined'?'pl':svPreferences.lang;return l==='en'?en:l==='de'?de:pl};
 const labels={railing:['Balustradę','słupki, profile, podpory i mocowania'],fence:['Ogrodzenie','przęsła, słupki, panele i fundamenty'],stairs:['Schody','stopnie, policzki, podparcia i mocowania'],gate:['Bramę / furtkę','skrzydła, zawiasy, słupki i mocowania'],frame:['Konstrukcję stalową','belki, słupy, stężenia i łączniki'],platform:['Podest / pomost','podpory, rygle, poszycie i połączenia'],screen:['Ściankę / osłonę','panele, słupki i mocowania'],custom:['Dowolny element','profile, osie i dowolne mocowania']};
 const validType=x=>Object.prototype.hasOwnProperty.call(labels,x)?x:'custom';
-function heightMm(value,defaultValue){const h=Number(value);return Number.isFinite(h)&&h>0?Math.round(h>5?h*10:h*1000):defaultValue}
 function drawingFor(it,index){const type=validType(it.type),saved=Array.isArray(state.detailSheets)?state.detailSheets.find(s=>s&&s.itemIndex===index)?.drawing:null;
  if(saved&&saved.app==='steelvision-detailer'&&(saved.productType||'railing')===type)return C.normalize(saved);
  const linearItem=['railing','fence','screen','custom'].includes(type);
+ const height=type==='stairs'?it.stairSteps*it.stairRise*10:type==='gate'?it.gateHeight*10:type==='frame'?it.frameH*1000:type==='platform'?it.platformH*1000:it.height*10;
  const source={name:it.name,quantity:it.qty,material:it.material,finish:it.finish,topRail:it.topProfile||it.frameMainProfile,bottomRail:it.bottomProfile,postProfile:it.postProfile,
-  heightMm:heightMm(type==='gate'?it.gateHeight:type==='frame'?it.frameH:type==='platform'?it.platformH:it.height, type==='frame'?2400:type==='gate'?1800:1100)};
+  heightMm:height>0?C.rnd(height,3):undefined,stringerProfile:it.stairStringerProfile};
  let segments=Array.isArray(it.segments)?it.segments.filter(s=>s&&Number(s.length)>0).slice(0,30):[];
- if(linearItem&&segments.length)source.segments=segments.map((s,i)=>({id:'seg-'+i,name:String(s.name||('Odcinek '+(i+1))),lengthMm:Math.round(Number(s.length)*1000),angleDeg:Number(s.angle)||0}));
+ if(linearItem&&segments.length)source.segments=segments.map((s,i)=>({id:'seg-'+i,name:String(s.name||('Odcinek '+(i+1))),lengthMm:C.rnd(Number(s.length)*1000,3),angleDeg:Number(s.angle)||0}));
  if(!linearItem){let length=type==='gate'?it.gateOpening:type==='frame'?it.frameL:type==='platform'?it.platformL:type==='stairs'?Number(it.stairSteps)*Number(it.stairRun)/100:0;
-  if(Number.isFinite(+length)&&+length>0)source.lengthMm=Math.round(+length*1000);
+  if(Number.isFinite(+length)&&+length>0)source.lengthMm=C.rnd(+length*1000,3);
   if(type==='stairs')source.steps=it.stairSteps;
  }
  let d=C.productPreset(type,source);
- if(linearItem&&source.segments?.length){const L=C.length(d),spacing=Math.max(250,Math.min(4000,(Number(it.postSpacing)||100)*10));const stations=new Set([0,L]);let offset=0;for(const seg of d.segments){const n=Math.max(1,Math.ceil(seg.lengthMm/spacing));for(let i=0;i<=n;i++)stations.add(Math.round(offset+seg.lengthMm*i/n));offset+=seg.lengthMm;}
+ if(linearItem&&source.segments?.length){const L=C.length(d),spacing=Math.max(250,Math.min(4000,(Number(it.postSpacing)||100)*10));const stations=new Set([0,L]);let offset=0;for(const seg of d.segments){const n=Math.max(1,Math.ceil(seg.lengthMm/spacing));for(let i=0;i<=n;i++)stations.add(C.rnd(offset+seg.lengthMm*i/n,3));offset+=seg.lengthMm;}
   // Derive the first draft from actual project dimensions, never copy the balcony demo.
-  d.objects=d.objects.filter(o=>o.kind!=='post');d.objects.push(...[...stations].sort((a,b)=>a-b).map((x,i)=>({id:'post-'+i,kind:'post',xMm:x,zMm:0,label:'Słupek '+(i+1)})));
+  d.postIntervalMm=spacing;d.objects=d.objects.filter(o=>o.kind!=='post'&&o.kind!=='panel');d.objects.push(...[...stations].sort((a,b)=>a-b).map((x,i)=>({id:'post-'+i,kind:'post',xMm:x,zMm:0,label:'Słupek '+(i+1)})));
   d.notes=['Wstępne osie słupków wyznaczone wg rozstawu z kalkulatora. Ustal i zweryfikuj mocowania oraz detale na budowie.'];
+ }
+ if(linearItem&&it.infill){
+  const infill={none:'Brak',bars:'Pręty pionowe',hbars:'Profile poziome',sheet:'Blacha pełna',perforated:'Blacha perforowana',mesh:'Siatka',glass:'Szkło'};
+  d=C.setInfill(d,infill[it.infill]||it.infill);
  }
  return C.normalize(d);
 }
@@ -37,13 +41,14 @@ function save(){if(!editor||!state||!Array.isArray(state.items))return;const it=
  // keep their advanced calculation inputs intact; drawing is supplementary.
  if(typeof linear==='function'&&linear(it)){
   const old=Array.isArray(it.segments)?it.segments:[];
-  it.segments=drawing.segments.map((s,i)=>({name:s.name,length:Math.round(s.lengthMm)/1000,angle:s.angleDeg,jointType:old[i]?.jointType||(i===drawing.segments.length-1?'Koniec':'Spawane'),jointGap:Number(old[i]?.jointGap)||0}));
+  it.segments=drawing.segments.map((s,i)=>({name:s.name,length:C.rnd(s.lengthMm/1000,6),angle:s.angleDeg,jointType:old[i]?.jointType||(i===drawing.segments.length-1?'Koniec':'Spawane'),jointGap:Number(old[i]?.jointGap)||0}));
   it.qty=drawing.quantity;it.height=drawing.heightMm/10;it.topProfile=drawing.topRail;it.bottomProfile=drawing.bottomRail;it.postProfile=drawing.postProfile;
   // The CAD drawing is authoritative for the infill after saving.  In
   // particular, selecting "Brak" must not leave the old estimator panel in
   // production reports or quotations.
   if(drawing.panelType==='Brak')it.infill='none';
   else if(/szk|glass/i.test(drawing.panelType))it.infill='glass';
+  else if(drawing.panelType==='Blacha perforowana')it.infill='perforated';
   else if(/blacha|panel|płyta|hpl/i.test(drawing.panelType))it.infill='sheet';
   if(typeof renderSegments==='function')renderSegments();
  }else{
@@ -54,6 +59,11 @@ function save(){if(!editor||!state||!Array.isArray(state.items))return;const it=
  if(typeof linear==='function'&&linear(it)){
   const select=document.getElementById('infill');
   if(select&&Array.from(select.options).some(o=>o.value===it.infill))select.value=it.infill;
+ }
+ for(const id of ['qty',...(linear(it)?['height','topProfile','bottomProfile','postProfile']:[])]){
+  const el=$(id);if(!el)continue;
+  if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value===String(it[id])))el.add(new Option(it[id],it[id]));
+  el.value=it[id];
  }
  if(typeof updateAll==='function')updateAll();
  editor.destroy();editor=null;$('bcDetailerDialog').close();baseline='';refresh();refreshSharedPreview();if(state.step===6&&typeof draw3D==='function'){draw3D($('view3d'),current(),mainCam,true);}
