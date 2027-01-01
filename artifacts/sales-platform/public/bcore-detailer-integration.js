@@ -29,6 +29,7 @@ function drawingFor(it,index){const type=validType(it.type),saved=Array.isArray(
  }
  if(linearItem&&it.infill){
   const infill=C.infillNames;
+  Object.assign(d,{infillSpacing:+it.infillSpacing||100,hbarCount:+it.hbarCount||5,infillProfile:it.infillProfile});
   d=C.setInfill(d,infill[it.infill]||it.infill);
  }
  return C.normalize(d);
@@ -83,6 +84,7 @@ function save(){if(!editor||!state||!Array.isArray(state.items))return;const it=
   else if(/szk|glass/i.test(drawing.panelType))it.infill='glass';
   else if(drawing.panelType==='Blacha perforowana')it.infill='perforated';
   else if(/blacha|panel|płyta|hpl/i.test(drawing.panelType))it.infill='sheet';
+  if(C.barLayout(drawing))Object.assign(it,{infillSpacing:drawing.infillSpacing,hbarCount:drawing.hbarCount,infillProfile:drawing.infillProfile});
   if(typeof renderSegments==='function')renderSegments();
  }else{
   it.qty=drawing.quantity;
@@ -101,7 +103,7 @@ function save(){if(!editor||!state||!Array.isArray(state.items))return;const it=
   const select=document.getElementById('infill');
   if(select&&Array.from(select.options).some(o=>o.value===it.infill))select.value=it.infill;
  }
- for(const id of ['qty',...(linear(it)?['shape','postSpacing','height','topProfile','bottomProfile','postProfile']:it.type==='stairs'?['height','stairSteps','stairRun','stairRise','stairWidth','stairSides','stairStringers','stairStringerProfile','stairPostProfile','stairHandrailProfile']:[])]){
+ for(const id of ['qty',...(linear(it)?['shape','postSpacing','height','topProfile','bottomProfile','postProfile','infillSpacing','infillProfile','hbarCount']:it.type==='stairs'?['height','stairSteps','stairRun','stairRise','stairWidth','stairSides','stairStringers','stairStringerProfile','stairPostProfile','stairHandrailProfile']:[])]){
   const el=$(id);if(!el)continue;
   if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value===String(it[id])))el.add(new Option(it[id],it[id]));
   el.value=it[id];
@@ -114,6 +116,7 @@ function open(){pendingItem=null;if(!state||!Array.isArray(state.items)||!state.
  if(typeof saveForm==='function')saveForm();activeIndex=Math.max(0,Math.min(Number(state.selected)||0,state.items.length-1));const it=state.items[activeIndex];
  const doc=drawingFor(it,activeIndex),saved=state.detailSheets?.find(s=>s.itemIndex===activeIndex&&s.drawing?.productType===it.type)?.drawing;
  if(saved){
+  for(const key of ['infillSpacing','infillProfile','hbarCount'])if(saved[key]==null&&it[key])doc[key]=it[key];
   doc.name=it.name||doc.name;doc.material=it.material||doc.material;doc.finish=it.finish||doc.finish;
   if(doc.flight){
    doc.flight.railProfile||=it.stairHandrailProfile;
