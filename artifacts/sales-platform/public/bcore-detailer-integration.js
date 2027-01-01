@@ -35,7 +35,7 @@ function drawingFor(it,index){const type=validType(it.type),saved=Array.isArray(
  return C.normalize(d);
 }
 function conflictNote(it,doc){
- if(!['stairs','railing','fence','screen'].includes(it.type)||!doc)return '';
+ if(!doc)return '';
  const changes=C.drawingConflicts(it,doc);
  return changes.length?'Formularz i rysunek różnią się. '+changes.join(', ')+'.':'';
 }
@@ -88,6 +88,10 @@ function save(){if(!editor||!state||!Array.isArray(state.items))return;const it=
   if(typeof renderSegments==='function')renderSegments();
  }else{
   it.qty=drawing.quantity;
+  const L=C.rnd(C.length(drawing)/1000,6),H=C.rnd(drawing.heightMm/1000,6);
+  if(it.type==='gate')Object.assign(it,{gateOpening:L,gateHeight:drawing.heightMm/10});
+  if(it.type==='frame')Object.assign(it,{frameL:L,frameH:H});
+  if(it.type==='platform')Object.assign(it,{platformL:L,platformH:H});
   if(it.type==='stairs'&&drawing.flight&&!C.validate(drawing).some(w=>w.code==='STAIR_CUSTOM')){
    const f=drawing.flight;
    Object.assign(it,{stairSteps:f.steps,stairRun:C.rnd(f.runMm/10,7),stairRise:C.rnd(f.riseMm/10,7),stairWidth:f.widthMm/10,height:f.railHeightMm/10,stairSides:String(f.sides),stairStringers:f.stringers});
@@ -103,7 +107,7 @@ function save(){if(!editor||!state||!Array.isArray(state.items))return;const it=
   const select=document.getElementById('infill');
   if(select&&Array.from(select.options).some(o=>o.value===it.infill))select.value=it.infill;
  }
- for(const id of ['qty',...(linear(it)?['shape','postSpacing','height','topProfile','bottomProfile','postProfile','infillSpacing','infillProfile','hbarCount']:it.type==='stairs'?['height','stairSteps','stairRun','stairRise','stairWidth','stairSides','stairStringers','stairStringerProfile','stairPostProfile','stairHandrailProfile']:[])]){
+ for(const id of ['qty',...(linear(it)?['shape','postSpacing','height','topProfile','bottomProfile','postProfile','infillSpacing','infillProfile','hbarCount']:it.type==='stairs'?['height','stairSteps','stairRun','stairRise','stairWidth','stairSides','stairStringers','stairStringerProfile','stairPostProfile','stairHandrailProfile']:({gate:['gateOpening','gateHeight'],frame:['frameL','frameH'],platform:['platformL','platformH']})[it.type]||[])]){
   const el=$(id);if(!el)continue;
   if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value===String(it[id])))el.add(new Option(it[id],it[id]));
   el.value=it[id];
@@ -128,14 +132,16 @@ function open(){pendingItem=null;if(!state||!Array.isArray(state.items)||!state.
  $('bcDetailerTitle').textContent='SteelVision · '+(C.PRODUCT_TYPES?.[validType(it.type)]||it.name||'Studio');
  $('bcDetailerDialog').showModal();$('bcDetailerHost').scrollTop=0;editor.resize();
 }
-function newItem(type){
+function newItem(type,paired=false){
  if(state.items.length>=60)return alert('Limit 60 pozycji. Podziel zamówienie.');
  saveForm();
  const n=state.items.filter(it=>it.type===type&&pieceLength(it)>0).length+1;
  pendingItem=defaultItem(type,(type==='stairs'?'Schody ':'Balustrada ')+n,3);
  pendingItem.qty=1;pendingItem.shape='I';
  pendingItem.segments=[{name:'Front',length:3,angle:0,jointType:'Koniec',jointGap:0}];
- const model=drawingFor(pendingItem,-1);
+ if(paired){pendingItem.infill='none';pendingItem.bottomProfile='Brak';pendingItem.name='Balustrada podwójna '+n}
+ let model=drawingFor(pendingItem,-1);
+ if(paired)model=C.addLowerRail(model);
  baseline=JSON.stringify(model);editor?.destroy();editor=U.mount('#bcDetailerHost',{initial:model});
  $('bcDetailerTitle').textContent='SteelVision · '+pendingItem.name+' • nowa pozycja';
  $('bcDetailerDialog').showModal();$('bcDetailerHost').scrollTop=0;editor.resize();
@@ -222,7 +228,7 @@ function init(){if($('bcDetailerButton'))return;
  #bcoreSteelVisionV19QuoteTop{display:none!important}
  @media(max-width:800px){#bcDetailerDialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0}#bcDetailerDialog #bcDetailerHost{max-height:calc(100dvh - 62px)}#bcDetailerDialog .bc-head{padding:9px 11px}}
  `;document.head.appendChild(css);
- const dialog=document.createElement('dialog');dialog.id='bcDetailerDialog';dialog.innerHTML='<div class="bc-head"><div><strong id="bcDetailerTitle">SteelVision · Studio rysunku</strong><span>Studio 10 · rysunek koncepcyjny</span></div><div><button type="button" class="soft" id="bcSaveDetails">✓ Zapisz do projektu</button><button type="button" class="ghost" id="bcCloseDetails">Zamknij ✕</button></div></div><div id="bcDetailerHost"></div>';document.body.appendChild(dialog);
+ const dialog=document.createElement('dialog');dialog.id='bcDetailerDialog';dialog.innerHTML='<div class="bc-head"><div><strong id="bcDetailerTitle">SteelVision · Studio rysunku</strong><span>Studio 11 · rysunek koncepcyjny</span></div><div><button type="button" class="soft" id="bcSaveDetails">✓ Zapisz do projektu</button><button type="button" class="ghost" id="bcCloseDetails">Zamknij ✕</button></div></div><div id="bcDetailerHost"></div>';document.body.appendChild(dialog);
  $('bcSaveDetails').addEventListener('click',save);$('bcCloseDetails').addEventListener('click',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
  const launcher=document.createElement('section');launcher.id='bcStudioLauncher';launcher.innerHTML='<div class="bc-studio-copy"><span class="bc-studio-kicker">STEELVISION · STUDIO RYSUNKÓW</span><div class="bc-studio-title">Projektuj: <span id="bcStudioCategory">Balustrada</span></div><p class="bc-studio-hint" id="bcStudioHint">Dodawaj i edytuj profile, podpory oraz mocowania.</p><p id="bcStudioMessage" aria-live="polite" style="font-size:10px;color:#2a745e;margin:5px 0 0"></p></div>';
  const b=document.createElement('button');b.type='button';b.id='bcDetailerButton';b.textContent='✎ Rysuj i edytuj detale';b.addEventListener('click',open);launcher.appendChild(b);
@@ -230,6 +236,9 @@ function init(){if($('bcDetailerButton'))return;
   const btn=document.createElement('button');btn.type='button';btn.dataset.newCad=type;btn.textContent=label;
   btn.addEventListener('click',()=>newItem(type));launcher.appendChild(btn);
  }
+ const paired=document.createElement('button');paired.type='button';paired.dataset.newCad='paired';
+ paired.textContent=T('＋ Podwójna poręcz','＋ Double rail','＋ Doppelhandlauf');
+ paired.addEventListener('click',()=>newItem('railing',true));launcher.appendChild(paired);
  const productArea=document.querySelector('.productGrid');if(productArea)productArea.insertAdjacentElement('afterend',launcher);
  else document.querySelector('.step[data-step-pane="1"] .stepBody')?.appendChild(launcher);
  const bar=document.createElement('div');bar.id='bcStudioGeometryBar';bar.innerHTML='<span>Studio produktu · rysunki, podpory, mocowania</span>';
@@ -242,8 +251,8 @@ function init(){if($('bcDetailerButton'))return;
  const obs=new MutationObserver(queue);const group=document.querySelector('.productGrid');if(group)obs.observe(group,{subtree:true,attributes:true,attributeFilter:['class']});
  mountSharedPreview();refresh();
  const start=new URLSearchParams(location.search).get('studio');
- if(start==='schody'||start==='balustrada'){
-  const launch=()=>{if(!editor)newItem(start==='schody'?'stairs':'railing')};
+ if(start==='schody'||start==='balustrada'||start==='podwojna'){
+  const launch=()=>{if(!editor)newItem(start==='schody'?'stairs':'railing',start==='podwojna')};
   if(document.readyState==='complete')launch();
   else window.addEventListener('load',launch,{once:true});
  }

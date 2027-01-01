@@ -331,7 +331,7 @@ function schedulePages(packet:Packet, tag:string): PlanSheet[]{
       if(y-height(row)-(heading?height(head)+23:0)<63){flush();heading=true}
       if(heading){
         content.push("0.09 0.27 0.39 rg");
-        put(42,y-10,10.5,table.title+(table.title==="Profile dodatkowe"?"  /  EXTRA TOP PROFILES":"")+(i?"    /    cd.":""));
+        put(42,y-10,10.5,table.title+(table.title==="Profile dodatkowe"?(table.rows.some(row=>row[1]==="Pod pochwytem")?"  /  ADDITIONAL RAILS":"  /  EXTRA TOP PROFILES"):"")+(i?"    /    cd.":""));
         y-=20;draw(head,true,true);heading=false;
       }
       draw(row,i%2===1);
@@ -357,6 +357,12 @@ function buildDetailerSheets(design: ObjectMap): PlanSheet[] {
         "Rozwinięcie i rzut osi. X od początku rozwinięcia, Z od poziomu 0. Wymiary w mm, bez skali."],
       geometry:vectors(studio.sheetView(packet,"front"),357)+vectors(studio.sheetView(packet,"plan"),95)
     }];
+    const pair=studio.sheetView(packet,"pair");
+    if(pair.lines.length)out.push({
+      title:"PRZEKRÓJ PIONOWY / PAIRED RAIL"+tag,geometry:vectors(pair,325),
+      notes:[caption,"Pochwyt i pierwszy rygiel. Przekrój poprzeczny prostopadle do biegu poziomego.",
+       "Prześwit między powierzchniami. Wymiar Z od poziomu 0, wymiary w mm. Bez skali."]
+    });
     out.push(...schedulePages(packet,tag));
     if(p.mounts.length)out.push({
       title:"MONTAŻ / MOUNTING SCHEDULE / MOUNTING DETAIL"+tag,geometry:"",

@@ -1,4 +1,4 @@
-/* SteelVision Detailer v6 - reusable geometry editor and fabrication drafts. */
+/* SteelVision Detailer v11 - reusable geometry editor and fabrication drafts. */
 (function(root){'use strict';const C=root.SVDetailCore;if(!C)throw Error('SVDetailCore required');
 const NS='http://www.w3.org/2000/svg';let instance=0;
 const kinds={post:'Słupek',plate:'Blaszka',under:'Wspornik od spodu',wall:'Mocowanie do ściany',support:'Podpora',beam:'Belka / rygiel',brace:'Stężenie',step:'Stopień',hinge:'Zawias',panel:'Panel / wypełnienie',note:'Adnotacja'};
@@ -52,6 +52,9 @@ function studioSheets(raw,opt={}){
  const front=block('01   /   Rozwinięcie • '+dims,image('front'),'X od początku wzdłuż kolejnych odcinków. Z od poziomu 0 w górę. P oznacza oś słupka. Mocowania pokazano symbolicznie.');
  const plan=block('02   /   Rzut z góry • obrys osi',image('plan'),'S oznacza odcinek. Kąty bezwzględne, przeciwnie do ruchu wskazówek zegara od osi +X. Pełne wartości podano w tabelach.');
  page('Geometria   /   '+C.PRODUCT_TYPES[d.productType],'<div class="svmeta">'+E(info)+'</div>'+front);
+ const pair=C.pairedSection(d);
+ if(pair)page('Przekrój pionowy   /   Pochwyt i pierwszy rygiel',
+   block('Układ profili • '+E(pair.r.label),image('pair'),'Przekrój poprzeczny prostopadle do biegu poziomego. Osie Z od poziomu 0, wymiary w mm. Widok bez skali. Pozostałe rygle w tabeli.'));
  const sections=tables.find(x=>x.title.startsWith('Odcinki'));
  const n=opt.compact?4:9;
  page('Plan i wymiary',plan+block('Odcinki • wszystkie wymiary w mm',table(sections.head,sections.rows.slice(0,n))));
@@ -80,7 +83,7 @@ function fabricationHTML(raw){
  return `<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>${C.esc(raw.name)} · zestaw rysunków A3</title><style>@page{size:A3 landscape;margin:12mm;@bottom-right{content:counter(page) " / " counter(pages);font:10px Arial}}body{margin:0;background:#e8eef2;font:14px Arial}.toolbar{background:#173853;padding:13px;position:sticky;top:0;text-align:center}.toolbar button{font:inherit;color:#123952;border:none;padding:9px 18px;border-radius:4px;cursor:pointer}.svdoc{max-width:1220px;margin:16px auto}@media print{body{background:white}.toolbar{display:none}.svdoc{max-width:none}}${studioCSS}</style></head><body><div class="toolbar"><button onclick="window.print()">Drukuj / Zapisz PDF A3</button></div>${pages}</body></html>`;
 }
 const faceSelect=(val='front',kind='plate')=>{const opts=(kind==='wall'?[['left','Lewa ściana'],['right','Prawa ściana'],['front','Czoło'],['back','Tył']]:kind==='under'?[['underside','Spód balkonu'],['front','Czoło'],['back','Tył']]:[['front','Przód'],['back','Tył'],['left','Lewa'],['right','Prawa'],['underside','Spód']]).map(([v,t])=>`<option value="${v}" ${v===val?'selected':''}>${t}</option>`).join('');return `<label><span>Strona / powierzchnia</span><select data-edit="face">${opts}</select></label>`};
-function geom(raw){const d=C.normalize(raw),L=C.length(d),hi=Math.max(d.heightMm+(d.flight?.sides?d.flight.railHeightMm:0),...d.objects.map(o=>o.zMm+(['beam','step','brace','panel'].includes(o.kind)?o.riseMm:0)),...d.extraProfiles.map(p=>C.extraProfileHeight(d,p)+C.profileSection(p.profile).b/2)),lo=Math.min(-d.lowerExtensionMm,...d.objects.map(o=>o.kind==='under'||o.kind==='support'?o.zMm-o.dropMm:o.zMm));const s=Math.min(.25,842/Math.max(L,350),344/Math.max(hi-lo,350)),sx=x=>55+x*s,sy=z=>435-(z-lo)*s;return {d,L,s,sx,sy};}
+function geom(raw){const d=C.normalize(raw),L=C.length(d),hi=Math.max(d.heightMm+(d.flight?.sides?d.flight.railHeightMm:0),...d.objects.map(o=>o.zMm+(['beam','step','brace','panel'].includes(o.kind)?Math.max(0,o.riseMm):0)),...d.extraProfiles.map(p=>C.extraProfileHeight(d,p)+C.profileSection(p.profile).b/2)),lo=Math.min(-d.lowerExtensionMm,...d.objects.map(o=>o.kind==='under'||o.kind==='support'?o.zMm-o.dropMm:o.zMm+(['beam','step','brace'].includes(o.kind)?Math.min(0,o.riseMm):0)));const s=Math.min(.25,842/Math.max(L,350),344/Math.max(hi-lo,350)),sx=x=>55+x*s,sy=z=>435-(z-lo)*s;return {d,L,s,sx,sy};}
 function drawingSvg(raw,selected='',view='front',selectedGroup=[],showPoints=false){
 const {d,L,s,sx,sy}=geom(raw),E=C.esc,fmt=n=>C.rnd(n,3).toLocaleString('pl-PL'),h=d.heightMm,rail=C.profileSection(d.topRail).b,postW=C.profileSection(d.postProfile).a,railed=['railing','fence','screen','custom'].includes(d.productType);
 let row=(label,val,x,y)=>`<text x="${x}" y="${y}" fill="#49647a" font-size="10">${E(label)}: <tspan fill="#183b55" font-weight="bold">${E(val)}</tspan></text>`;
@@ -101,8 +104,16 @@ if(bars){
  let paths='';
  C.eachBar(bars,(a,b,c,e)=>{paths+='M'+sx(a)+' '+sy(b)+'L'+sx(c)+' '+sy(e)});
  front+='<path d="'+paths+'" stroke="#7392a3" fill="none" stroke-width="'+Math.max(1,bars.thickness*s)+'" pointer-events="none"/>';
-}else if(railed&&d.panelType!=='Brak'&&!d.objects.some(o=>o.kind==='panel')){for(let i=1;i<positions.length;i++){let a=positions[i-1].xMm,b=positions[i].xMm;if(b-a>postW*1.5)front+=`<rect x="${sx(a+postW/2)+1}" y="${sy(h-rail)}" width="${(b-a-postW)*s-2}" height="${(h-rail-60)*s}" fill="#d9e5eb" opacity=".52" stroke="#a9b9c3" stroke-width=".5"/>`;}}
-for(const p of d.extraProfiles){if(p.toMm<=p.fromMm)continue;const center=C.extraProfileHeight(d,p),thickness=C.profileSection(p.profile).b,xa=sx(p.fromMm),xb=sx(p.toMm),top=sy(center+thickness/2),ht=Math.max(3,thickness*s);front+=`<g data-extra-profile="${E(p.id)}"><title>${E(p.label)} · ${E(p.profile)} · odstęp ${p.gapMm} mm · odsunięcie boczne ${p.sideMm} mm</title><rect x="${xa}" y="${top}" width="${Math.max(1,xb-xa)}" height="${ht}" rx="1" fill="#b87f45" stroke="#724b2e" stroke-width="1.2"/><text x="${(xa+xb)/2}" y="${top-7}" font-size="10" text-anchor="middle" fill="#88572e">${E(p.label)} · ${p.gapMm} mm</text></g>`;}
+}else if(railed&&d.panelType!=='Brak'&&!d.objects.some(o=>o.kind==='panel')){for(let i=1;i<positions.length;i++){let a=positions[i-1].xMm,b=positions[i].xMm;if(b-a>postW*1.5)front+=`<rect x="${sx(a+postW/2)+1}" y="${sy(C.infillTop(d,a+postW/2,b-postW/2))}" width="${Math.max(.5,(b-a-postW)*s-2)}" height="${Math.max(0,C.infillTop(d,a+postW/2,b-postW/2)-60)*s}" fill="#d9e5eb" opacity=".52" stroke="#a9b9c3" stroke-width=".5"/>`;}}
+for(const p of d.extraProfiles){
+ const thickness=C.profileSection(p.profile).b,ht=Math.max(2,thickness*s);
+ const shapes=C.extraCuts(d,p).map(v=>{
+  const x=sx(v.x1),z=sy(v.z1)-ht/2,u=sx(v.x2),y=sy(v.z2)-ht/2;
+  return '<path d="M'+x+' '+z+'L'+u+' '+y+'v'+ht+'L'+x+' '+(z+ht)+'Z" fill="#b37037" stroke="#75451f" stroke-width=".8"/>';
+ }).join('');
+ front+='<g data-extra-profile="'+E(p.id)+'" tabindex="0" role="button" aria-label="'+E(p.label)+'"><title>'+E(p.label)+' · '+E(p.profile)+' · prześwit '+p.gapMm+' mm</title>'+shapes+'</g>';
+}
+
 for(let o of d.objects){const x=sx(o.xMm),y=sy(o.zMm),sel=o.id===selected||selectedGroup.includes(o.id),stroke=sel?'#f08c37':'#187094',lw=sel?3:1.6;let shape='';if(o.kind==='post')shape=`<rect x="${x-postW*s/2}" y="${sy(h)}" width="${Math.max(3,postW*s)}" height="${h*s}" fill="#7292a6" stroke="${stroke}" stroke-width="${lw}"/>`;
 if(['plate','wall','under'].includes(o.kind)){let dt=C.detailDims(o),w=Math.max(9,dt.w*s),hh=Math.max(7,dt.h*s),xx=x-w/2,yy=y-hh/2;shape=`<g transform="rotate(${-o.rotationDeg||0} ${x} ${y})"><rect x="${xx}" y="${yy}" width="${w}" height="${hh}" fill="${o.kind==='wall'?'#9b5947':o.kind==='under'?'#2b766d':'#166789'}" stroke="${stroke}" stroke-width="${lw}" rx="1"/>`+dt.holes.map(e=>`<circle cx="${xx+w*e.x/dt.w}" cy="${yy+hh*e.y/dt.h}" r="${Math.max(1.5,dt.dia*s/2)}" fill="white" stroke="#0b3e58" stroke-width="1"/>`).join('')+`</g>`;if(o.kind==='under')shape+=`<path d="M${x} ${sy(o.zMm)} L${x} ${sy(o.zMm-o.dropMm)} l${o.projectionMm*s*.12} 0" fill="none" stroke="${stroke}" stroke-width="3"/>`;if(o.kind==='wall')shape+=`<path d="M${x} ${y-13}v-18m-5 6h10" fill="none" stroke="${stroke}" stroke-width="2"/>`;}
 if(sel&&['plate','wall','under','hinge'].includes(o.kind))shape+=`<g class="sv-rotate-handle" data-rotate-object="${E(o.id)}"><line x1="${x}" y1="${y}" x2="${x}" y2="${y-29}" stroke="#b87b3e" stroke-width="1.5" stroke-dasharray="3 3" pointer-events="none"/><circle cx="${x}" cy="${y-29}" r="8" fill="#f6a340" stroke="#74421f" stroke-width="1.5"/><path d="M${x-4} ${y-29}a4 4 0 1 0 7 0" fill="none" stroke="#fff" stroke-width="1.3" pointer-events="none"/></g>`;
@@ -218,7 +229,11 @@ function quickGeometry(d){
    f('railHeightMm','Wys. poręczy [mm]',t.railHeightMm)+
    '<small>Jeden prosty bieg bez podestu. Liczba stopnic i podstopnic jest taka sama. Przeliczenie wyrówna wszystkie stopnie. Wysokość poręczy liczona od linii biegu.</small>'+
    '<div data-variants></div>'+b('quick-flight','Przelicz i ustaw bieg');
- }else if(['railing','screen','fence'].includes(d.productType)){
+ }else if(layoutType(d)){
+  body=f('layoutL',d.productType==='gate'?'Światło [mm]':'Długość [mm]',C.length(d))+f('layoutH','Wysokość [mm]',d.heightMm)+
+   '<div data-variants></div>'+b('quick-scale','Dopasuj rozmieszczenie')+
+   '<small>Zmienia rozstaw i długości w elewacji. Zachowuje przekroje, blachy i otwory. Sprawdź położenie mocowań.</small>';
+ }else if(['railing','screen','fence','custom'].includes(d.productType)){
   const front=d.segments.find(g=>g.name==='Front')||d.segments[0],layout=draft.layout||'keep';
   const wing=(angle)=>d.segments.find(s=>s.angleDeg===angle&&s!==front)?.lengthMm??380;
   body=group([['keep','Bieżący'],['I','I'],['L','L lewe'],['R','L prawe'],['U','U']].map(([key,title])=>b('layout-'+key,title,key===layout)).join(''))+
@@ -228,7 +243,7 @@ function quickGeometry(d){
    (layout==='keep'?f('returnMm','Nowe skrzydło [mm]',380)+pick('turn','Skręt na końcu',90,[[90,'W lewo 90°'],[-90,'W prawo 90°']])+b('quick-return','Dodaj skrzydło i rozstaw słupki'):'')+
    '<small>Wspólny słupek w narożniku. Mocowania i panele ręczne zachowują X od początku rozwinięcia. Sprawdź ich położenie po zmianie.</small>';
  }else return '';
- return '<div class="sv9-fast"><strong>'+(d.productType==='stairs'?'Bieg prosty':'Układ i podział na pola')+'</strong><div class="sv-fields">'+body+'</div><output data-quick-summary aria-live="polite"></output><div class="sv10-pending" hidden><span>Zmiany czekają na zastosowanie</span>'+b('quick-cancel','Odrzuć zmiany')+'</div></div>';
+ return '<div class="sv9-fast"><strong>'+(d.productType==='stairs'?'Bieg prosty':layoutType(d)?'Gabaryty i rozmieszczenie':'Układ i podział na pola')+'</strong><div class="sv-fields">'+body+'</div><output data-quick-summary aria-live="polite"></output><div class="sv10-pending" hidden><span>Zmiany czekają na zastosowanie</span>'+b('quick-cancel','Odrzuć zmiany')+'</div></div>';
 }
 function quickInput(){
  const values=Object.fromEntries([...wrap.querySelectorAll('[data-quick]')].map(e=>[e.dataset.quick,e.value===''?NaN:Number(e.value)]));
@@ -274,6 +289,9 @@ function updateQuick(){
    const {L,H,runMm,riseMm}=C.stairDimensions(t),S=Math.hypot(L,H);
    el.textContent='Bieg '+L+' × '+H+' mm • skos '+C.rnd(S,2)+' mm • '+C.rnd(Math.atan2(H,L)*180/Math.PI,2)+'° • policzki '+C.rnd(S*t.stringers*d.quantity/1000,3)+' m łącznie • 2h + g = '+C.rnd(2*riseMm+runMm,2)+' mm';
    if(totals)preview.innerHTML='<small>Porównaj liczbę stopni przy tych samych H i L. Wymiary w mm.</small>'+[t.steps-1,t.steps,t.steps+1].filter(n=>n>0&&n<=100).map(n=>'<button type="button" data-action="count-'+n+'" aria-pressed="'+(n===t.steps)+'"><b>'+n+' szt.</b> h '+C.rnd(H/n,3)+' · g '+C.rnd(L/n,3)+'</button>').join('');
+  }else if(layoutType(d)){
+   C.resizeLayout(d,t.layoutL,t.layoutH);
+   el.textContent='Przekątna obrysu '+C.rnd(Math.hypot(t.layoutL,t.layoutH),2)+' mm · '+d.objects.length+' elementów';
   }else{
    const plan=C.railPlan(d,t);
    preview.innerHTML=railPreview(plan);
@@ -297,7 +315,7 @@ function applyPending(action='save'){
   const stairs=ref.model.productType==='stairs';
   if(stairs&&action==='save'&&C.validate(ref.model).some(w=>w.code==='STAIR_CUSTOM'))
    throw Error('Bieg ma ręczne zmiany. Aby wyrównać stopnie, kliknij „Przelicz i ustaw bieg”.');
-  const next=stairs?C.rebuildStairs(ref.model,v):C.arrangePosts(ref.model,v);
+  const next=stairs?C.rebuildStairs(ref.model,v):layoutType(ref.model)?C.resizeLayout(ref.model,v.layoutL,v.layoutH):C.arrangePosts(ref.model,v);
   clearDraft();if(narrow()&&action!=='save')tool='view';editModel(()=>{ref.model=next});return true;
  }catch(e){quickError(e.message,true);return false}
 }
@@ -316,11 +334,109 @@ function switchQuickMode(mode){
 // One persistent tool strip. The drawing remains mounted next to the active inspector.
 let tool=window.matchMedia('(max-width: 930px)').matches?'view':'size',placing='',insertKind='plate',lastTool='',lastSelection='';
 const narrow=()=>window.matchMedia('(max-width: 930px)').matches;
+let drawMode='',startPoint=null,multiPick=false;
+const series={dx:0,dz:-120,n:1};
+const cancelPlacement=()=>{placing='';drawMode='';startPoint=null};
+const layoutType=d=>['frame','platform','gate'].includes(d.productType)&&d.segments.length===1;
+function sketchTools(d){
+ const titles={frame:'Stężenie ramy',gate:'Stężenie skrzydła',platform:'Zastrzał pomostu',stairs:'Stężenie biegu'};
+ const line=(k,title,path)=>'<button type="button" data-action="draw-'+k+'"><svg viewBox="0 0 42 27" aria-hidden="true"><path d="'+path+'" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>'+title+'</button>';
+ return '<div class="sv11-box"><b>Rysuj po dwóch punktach</b><div class="sv11-sketch">'+
+  line('horizontal','Rygiel poziomy','M5 14H37M5 10V18M37 10V18')+
+  line('beam','Belka skośna','M5 21L37 6M5 17V25M37 2V10')+
+  line('brace',titles[d.productType]||'Stężenie','M6 22V5H36V22ZM6 22L36 5')+
+  '</div><small>Dotknij początku i końca na elewacji. Przekrój oraz wymiary zmienisz w Edycji.</small></div>';
+}
+function preciseTools(o){
+ const n=selectedIds().length;
+ const button=(key,title,on=false)=>'<button type="button" data-action="'+key+'"'+(on?' aria-pressed="true"':'')+'>'+title+'</button>';
+ const input=(key,title)=>'<label>'+title+'<input type="number" step="'+(key==='n'?'1" min="1':'any')+'" data-series="'+key+'" value="'+series[key]+'"></label>';
+ return '<div class="sv11-box"><div class="sv11-buttons">'+button('multi-pick',multiPick?'✓ Wybór wielu':'Wybierz kilka',multiPick)+
+  (o?button('same-kind','Ten sam typ'):'')+(o?.assemblyId?button('same-assembly','Cały zespół'):'')+(n?button('deselect','Odznacz ('+n+')'):'')+'</div>'+
+  (multiPick?'<small>Dotykaj elementów na liście lub na rysunku. Kolejne dotknięcie odznacza element.</small>':'')+
+  (o?'<details class="sv11-series" '+(ref.seriesOpen?'open':'')+'><summary>Przesuń lub powiel · '+n+' zazn.</summary><div class="sv11-inputs">'+input('dx','ΔX [mm]')+input('dz','ΔZ [mm]')+input('n','Kopie')+'</div>'+
+   '<small>Krok od poprzedniego elementu. Minus przesuwa w lewo lub w dół.</small><div class="sv11-buttons">'+button('offset-move','Przesuń')+button('offset-copy','Utwórz kopie')+'</div><output role="alert"></output></details>':'')+'</div>';
+}
+function applyResult(result){
+ cancelPlacement();tool='edit';multiPick=false;ref.expanded=false;ref.panelOpen.add('selection');
+ editModel(()=>{ref.model=result.drawing;ref.selection=new Set(result.ids);ref.selected=result.ids.at(-1)});
+ host.scrollTop=0;
+}
+function seriesAction(action){
+ if(action==='multi-pick'){multiPick=!multiPick;render();return}
+ if(action==='deselect'){ref.selection.clear();ref.selected='';multiPick=false;render();return}
+ const o=ref.model.objects.find(x=>x.id===ref.selected);
+ if(!o)return;
+ if(action==='same-kind'||action==='same-assembly'){
+  ref.selection=new Set(ref.model.objects.filter(x=>action==='same-kind'?x.kind===o.kind:x.assemblyId&&x.assemblyId===o.assemblyId).map(x=>x.id));render();return;
+ }
+ const box=wrap.querySelector('.sv11-series');
+ try{
+  for(const field of box.querySelectorAll('[data-series]'))series[field.dataset.series]=field.valueAsNumber;
+  const copies=action==='offset-copy'?series.n:0;
+  if(action==='offset-copy'&&!(copies>=1))throw Error('Podaj liczbę kopii.');
+  ref.seriesOpen=true;applyResult(C.offsetSelection(ref.model,selectedIds(),series.dx,series.dz,copies));
+ }catch(e){box.querySelector('output').textContent=e.message}
+}
+function placementPoint(ev,svg,g){
+ const matrix=svg.getScreenCTM();if(!matrix)return;
+ const local=new DOMPoint(ev.clientX,ev.clientY).matrixTransform(matrix.inverse());
+ const step=Number(ref.model.snapMm)||1,round=v=>C.rnd(Math.round(v/step)*step,3);
+ const x=round((local.x-g.sx(0))/g.s),z=round((g.sy(0)-local.y)/g.s);
+ if(x<0||x>g.L+step/2||z< -1000||z>30000)return;
+ const pt=C.snapToReference(ref.model,Math.min(x,g.L),z,{enabled:ref.snapToPoints,radiusMm:65});
+ return startPoint&&drawMode==='horizontal'?{...pt,zMm:startPoint.zMm}:pt;
+}
+wrap.addEventListener('pointermove',ev=>{
+ if(!startPoint||!drawMode||!placing)return;
+ const svg=ev.target.closest('.sv-mainpanel svg'),line=svg?.querySelector('[data-track]');
+ if(!line)return;
+ const g=geom(ref.model),pt=placementPoint(ev,svg,g);if(!pt)return;
+ line.setAttribute('x2',g.sx(pt.xMm));line.setAttribute('y2',g.sy(pt.zMm));
+ const len=C.rnd(Math.hypot(pt.xMm-startPoint.xMm,pt.zMm-startPoint.zMm),1);
+ wrap.querySelector('.sv10-insert span').textContent='2/2 · Wskaż koniec · '+len+' mm · X '+pt.xMm+' · Z '+pt.zMm;
+});
 function openTool(next){
- placing='';tool=next;ref.expanded=false;ref.expanded3d=false;
+ cancelPlacement();tool=next;ref.expanded=false;ref.expanded3d=false;
  if(next==='edit'){ref.panelOpen.add('selection');ref.panelOpen.add('objects')}
  if(next==='size')ref.panelOpen.add('geometry');
  render();host.scrollTop=0;
+}
+function railInspector(d){
+ const canLower=d.flight||['railing','fence','screen','custom'].includes(d.productType);
+ const rows=d.extraProfiles.map((p,i)=>{
+  const below=p.position==='below',cuts=C.extraCuts(d,p),size=C.profileSection(p.profile).b;
+  const control=key=>' data-rail="'+i+'" data-rail-prop="'+key+'"';
+  const field=(k,title,number=false)=>'<label>'+title+'<input'+control(k)+(number?' type="number" step="any"':'')+' value="'+C.esc(p[k])+'"></label>';
+  const Z=C.extraProfileHeight(d,p);
+  return '<article class="sv11-rail" data-rail-index="'+i+'"><div class="sv11-rail-head"><b>'+(below?'Pod pochwytem':'Nad konstrukcją')+' · '+(i+1)+'</b><button type="button" data-rail-remove="'+i+'" aria-label="Usuń profil '+(i+1)+'">Usuń</button></div>'+
+   (below?'<svg viewBox="0 0 280 90" aria-label="Schemat prześwitu w mm"><g fill="#345a70"><rect x="10" y="6" width="157" height="16" rx="2"/><rect x="55" y="21" width="16" height="65"/></g><rect x="10" y="58" width="157" height="16" fill="#b46b33" rx="2"/><path d="M170 22h25m-25 36h25m-9 -36v36m-4 -30l4 -6 4 6m-8 24l4 6 4 -6" fill="none" stroke="#975226" stroke-width="1.5"/><text x="198" y="44" font-size="12" font-weight="700" fill="#83451c">'+C.rnd(p.gapMm,3)+' mm</text></svg>':'')+
+   '<div class="sv-fields">'+field('gapMm','Prześwit Z [mm]',true)+field('profile','Przekrój [mm]')+
+   (below&&!d.flight?'<label>Podział<select'+control('fit')+'><option value="bays" '+(p.fit==='bays'?'selected':'')+'>Między słupkami</option><option value="continuous" '+(p.fit!=='bays'?'selected':'')+'>Ciągły na odcinku</option></select></label>':'')+
+   field('sideMm','Odsunięcie [mm]',true)+field('label','Opis')+
+   '<label>Zakres<select'+control('fullLength')+'><option value="yes" '+(p.fullLength?'selected':'')+'>Całość</option><option value="no" '+(!p.fullLength?'selected':'')+'>Własny</option></select></label>'+
+   (p.fullLength?'':field('fromMm','Od X [mm]',true)+field('toMm','Do X [mm]',true))+'</div>'+
+   '<p>Oś Z '+Z+' mm'+(below&&d.flight?' przy X = 0':'')+' · '+cuts.length+' szt. · '+C.rnd(cuts.reduce((a,b)=>a+b.lengthMm,0)/1000,3)+' m / kpl.</p>'+
+   (below?'<small>Prześwit od spodu pochwytu do góry rygla. Wysokość przekroju '+size+' mm. '+(d.flight?'Pomiar pionowy, po każdej wybranej stronie.':'')+'</small>':'')+'</article>';
+ });
+ return '<h3>Profile dodatkowe ('+rows.length+')</h3>'+
+  (canLower?'<button class="sv11-primary" type="button" data-action="add-lower">'+(d.extraProfiles.some(r=>r.position==='below')?'＋ Kolejny rygiel poniżej':'＋ Drugi profil pod pochwytem')+'</button>':'')+
+  '<button type="button" data-action="add-extra-profile">＋ Profil nad konstrukcją</button>'+rows.join('');
+}
+function jumpRail(index){
+ tool='size';placing='';ref.expanded=false;ref.panelOpen.add('extra');render();
+ const row=wrap.querySelector('[data-rail-index="'+index+'"]');
+ row?.scrollIntoView({block:'center',inline:'nearest'});
+ row?.querySelector('[data-rail-prop="gapMm"]')?.focus({preventScroll:true});
+}
+function railingActions(d){
+ const lower=d.extraProfiles.findIndex(p=>p.position==='below');
+ const canOpen=!d.flight&&(d.panelType!=='Brak'||d.bottomRail!=='Brak');
+ return '<div class="sv11-pair"><button type="button" class="sv11-primary" data-action="'+(lower<0?'add-lower':'edit-lower')+'">'+
+  '<svg viewBox="0 0 40 30" width="39" height="29" aria-hidden="true"><path d="M2 4H38M8 4V28M32 4V28" stroke="currentColor" stroke-width="3"/><path d="M2 13H38" stroke="#ffd398" stroke-width="4"/></svg>'+
+  (lower<0?'＋ Podwójna poręcz':'Edytuj podwójną poręcz')+'</button>'+
+  (lower>=0&&canOpen?'<button type="button" data-action="open-below">Usuń wypełnienie i dolny profil</button>':'')+
+  (lower>=0?'<small>Prześwit '+C.rnd(d.extraProfiles[lower].gapMm,3)+' mm · '+C.esc(d.extraProfiles[lower].profile)+'</small>':'')+'</div>';
 }
 function organizeStudio(d,o,issues){
  const find=s=>wrap.querySelector(s),aside=find('.sv-sidebar'),top=find('.sv-top-right');
@@ -342,6 +458,8 @@ function organizeStudio(d,o,issues){
  const card=k=>find('[data-panel="'+k+'"]');
  const size=section('size','Wymiary i profile','Ustal geometrię. Zastosuj zmiany, aby odświeżyć rysunek.');
  const fast=find('.sv9-fast');
+ const offerRail=d.flight||['railing','screen','fence','custom'].includes(d.productType);
+ if(offerRail)size.insertAdjacentHTML('beforeend',railingActions(d));
  if(fast)size.append(fast);
  size.append(card('geometry'),card('segments'),card('extra'));
  if(d.flight){
@@ -362,9 +480,12 @@ function organizeStudio(d,o,issues){
  const add=section('add','Dodaj element','Wskaż pozycję na elewacji albo użyj przycisków poniżej, aby wstawić element na środku.');
  const picker=document.createElement('div');picker.className='sv10-picker';
  picker.innerHTML='<label>Element do wstawienia<select data-place-kind>'+Object.entries(kinds).map(([k,name])=>'<option value="'+k+'" '+(k===insertKind?'selected':'')+'>'+name+'</option>').join('')+'</select></label><button type="button" data-action="place-start">⌖ Wskaż na rysunku</button>';
+ if(offerRail)add.insertAdjacentHTML('beforeend',railingActions(d));
+ add.insertAdjacentHTML('beforeend',sketchTools(d));
  add.append(picker,find('.sv-toolbar'),find('.sv8-simplebar'),find('.sv-cadbar'));
  const edit=section('edit',o?C.esc(o.label||kinds[o.kind]):'Wybierz element',o?'Zmień współrzędne w mm lub przeciągnij element na elewacji.':'Kliknij element na rysunku lub wybierz go z listy.');
  const bulk=find('.sv-bulk');
+ edit.insertAdjacentHTML('beforeend',preciseTools(o));
  if(o)edit.append(card('selection'));
  edit.append(card('objects'),bulk);
  if(!o)edit.append(card('selection'));
@@ -373,6 +494,12 @@ function organizeStudio(d,o,issues){
   b.disabled=key==='paste'?!ref.clipboard.length:key==='space-x'?selectedIds().length<3:!o;
  }
  if(o&&!mountKind(o)){
+  for(const btn of edit.querySelectorAll('[data-action="rotate-cw"],[data-action="rotate-ccw"]'))btn.hidden=true;
+  if(o.kind==='post'){
+   const z=edit.querySelector('[data-edit="zMm"]');if(z)z.closest('label').hidden=true;
+   const shift=edit.querySelector('[data-series="dz"]');shift.value=0;shift.disabled=true;
+   const side=edit.querySelector('[data-series="dx"]');if(!series.dx)side.value=100;
+  }
   for(const el of edit.querySelectorAll('[data-edit]')){
    if(!['label','xMm','zMm','kind','spanMm','riseMm','profile'].includes(el.dataset.edit)&&!(el.dataset.edit==='dropMm'&&o.kind==='support'))el.closest('label').hidden=true;
   }
@@ -387,9 +514,18 @@ function organizeStudio(d,o,issues){
  const info=d.flight?d.flight.steps+' stopni · '+C.rnd(d.flight.widthMm,3)+' mm szer.':d.segments.length+' odc. · '+d.objects.filter(v=>v.kind==='post').length+' słupków';
  status.innerHTML='<span>'+C.rnd(C.length(d),3)+' × '+d.heightMm+' mm · '+info+' · '+d.quantity+' szt.</span><button type="button" data-action="apply-draft" hidden>Zastosuj wymiary</button>'+
    (errors.length?'<button type="button" data-action="tool-files">Uwagi ('+errors.length+')</button>':'');
+ if(!placing&&tool==='view'&&d.extraProfiles.some(p=>p.position==='below')){
+  const p=d.extraProfiles.find(p=>p.position==='below');
+  status.insertAdjacentHTML('beforeend','<button type="button" data-action="edit-lower">Prześwit '+C.rnd(p.gapMm,3)+' mm ✎</button>');
+ }
  if(placing){
   status.classList.add('sv10-insert');
-  status.innerHTML='<span>Wskaż miejsce na elewacji • '+C.esc(kinds[placing])+'</span><button type="button" data-action="tool-add">Anuluj</button>';
+  const guide=drawMode?(startPoint?'2/2 · Wskaż koniec · Start X '+startPoint.xMm+' Z '+startPoint.zMm:'1/2 · Wskaż początek na elewacji'):'Wskaż miejsce na elewacji';
+  if(startPoint){
+   const g=geom(d),x=g.sx(startPoint.xMm),z=g.sy(startPoint.zMm);
+   find('.sv-mainpanel svg')?.insertAdjacentHTML('beforeend','<g pointer-events="none" stroke="#be5726"><line data-track x1="'+x+'" y1="'+z+'" x2="'+x+'" y2="'+z+'" stroke-width="4" stroke-dasharray="9 3"/><circle cx="'+x+'" cy="'+z+'" r="7" stroke-width="4" fill="white"/></g>');
+  }
+  status.innerHTML='<span>'+guide+' · '+C.esc(drawMode==='horizontal'?'Rygiel poziomy':kinds[placing])+'</span><button type="button" data-action="tool-add">Anuluj</button>';
  }
  wrap.classList.toggle('sv10-placing',!!placing);
  find('.sv10-strip').after(status);
@@ -403,7 +539,7 @@ function insertAt(kind,x,z){
  const pos=Math.max(0,Math.min(L,x));
  placing='';tool='edit';ref.view='front';ref.expanded=false;ref.panelOpen.add('selection');
  editModel(d=>{
-  const o={id:uuid(),kind,label:kinds[kind]+' '+(d.objects.length+1),xMm:pos,zMm:kind==='post'||kind==='under'?0:z,
+  const o={id:uuid(),kind,manualProfile:['beam','brace'].includes(kind),label:kinds[kind]+' '+(d.objects.length+1),xMm:pos,zMm:kind==='post'||kind==='under'?0:z,
    plateWidthMm:kind==='plate'?60:kind==='wall'?100:120,plateHeightMm:kind==='wall'?100:25,holeDiaMm:10,
    holeCount:kind==='plate'?1:kind==='wall'?4:2,projectionMm:440,dropMm:170,spanMm:Math.min(span,L-pos),
    riseMm:kind==='brace'?650:kind==='panel'?400:0,profile:d.postProfile,face:kind==='under'?'underside':kind==='wall'?'left':'front'};
@@ -414,14 +550,13 @@ function insertAt(kind,x,z){
 function placeOnDrawing(ev){
  const svg=ev.target.closest('.sv-mainpanel svg');
  if(!placing||!svg||ref.view!=='front')return false;
- const matrix=svg.getScreenCTM();if(!matrix)return true;
- const local=new DOMPoint(ev.clientX,ev.clientY).matrixTransform(matrix.inverse()),g=geom(ref.model);
- const step=Number(ref.model.snapMm)||1,round=v=>C.rnd(Math.round(v/step)*step,3);
- const x=round((local.x-g.sx(0))/g.s),z=round((g.sy(0)-local.y)/g.s);
- if(x<0||x>g.L+step/2||z< -1000||z>30000){
-  wrap.querySelector('.sv10-insert span').textContent='Kliknij w zakresie X od 0 do '+C.rnd(g.L,3)+' mm, w obszarze elewacji.';return true;
+ const g=geom(ref.model),pt=placementPoint(ev,svg,g),hint=wrap.querySelector('.sv10-insert span');
+ if(!pt){hint.textContent='Wskaż punkt w zakresie X 0–'+C.rnd(g.L,3)+' mm.';return true}
+ if(drawMode){
+  if(!startPoint){startPoint=pt;render();return true}
+  try{applyResult(C.drawSpan(ref.model,drawMode,startPoint,pt))}catch(e){hint.textContent=e.message}
+  return true;
  }
- const pt=C.snapToReference(ref.model,Math.min(x,g.L),z,{enabled:ref.snapToPoints,radiusMm:65});
  insertAt(placing,pt.xMm,pt.zMm);return true;
 }
 function decoratePanels(){
@@ -457,19 +592,37 @@ function render(){
 <div class="sv-grid"><aside class="sv-sidebar" aria-label="Parametry rysunku">
 ${quickGeometry(d)}
 <section class="sv-section"><h3>Dane i profile</h3><div class="sv-fields">${field('name','Nazwa projektu',d.name)}${field('quantity','Liczba sztuk',d.quantity,'number',1)}${field('heightMm','Wysokość (mm)',d.heightMm,'number')}${field('lowerExtensionMm','Opad podpory (mm)',d.lowerExtensionMm,'number')}${field('topRail','Profil górny',d.topRail)}${field('bottomRail','Profil dolny',d.bottomRail)}${field('postProfile','Profil słupka',d.postProfile)}${field('postIntervalMm','Limit rozstawu — informacyjny',d.postIntervalMm,'number')}${d.panelType==='Brak'||C.barLayout(d)?'':field('panelThicknessMm','Grubość wypełnienia (mm)',d.panelThicknessMm,'number')}${field('snapMm','Siatka / snap (mm)',d.snapMm,'number')}${field('leftRaiseMm','Lewy koniec + (mm)',d.leftRaiseMm,'number')}</div></section>
-<section class="sv-section sv-extrarails"><div class="sv-side-line"><h3>Profile dodatkowe · 2D = 3D</h3><button type="button" data-action="add-extra-profile">＋ Profil nad pochwytem</button></div><p class="sv-hint">Odstęp to światło między istniejącym pochwytem a spodem nowego profilu. Odsunięcie boczne jest widoczne w 3D i rzucie.</p>${d.extraProfiles.map((p,i)=>`<div class="sv-extra-row"><label>Opis <input data-rail="${i}" data-rail-prop="label" value="${C.esc(p.label)}"></label><label>Przekrój <input data-rail="${i}" data-rail-prop="profile" value="${C.esc(p.profile)}"></label><label>Odstęp pionowy [mm] <input data-rail="${i}" data-rail-prop="gapMm" type="number" value="${p.gapMm}"></label><label>Odsunięcie boczne [mm] <input data-rail="${i}" data-rail-prop="sideMm" type="number" value="${p.sideMm}"></label><label>Początek [mm] <input data-rail="${i}" data-rail-prop="fromMm" type="number" value="${p.fromMm}"></label><label>Koniec [mm] <input data-rail="${i}" data-rail-prop="toMm" type="number" value="${p.toMm}"></label><button type="button" data-rail-remove="${i}" aria-label="Usuń profil">×</button></div>`).join('')}<p class="sv-hint">${d.extraProfiles.length} profili · ${sm.extraRailM.toFixed(2)} mb na sztukę · automatycznie w BOM, DXF, PDF i widoku 3D.</p></section>
+<section class="sv-section sv-extrarails">${railInspector(d)}</section>
 <section class="sv-section"><div class="sv-side-line"><h3>Odcinki i kąty</h3><button type="button" data-action="add-segment">＋ odcinek</button></div><div class="sv-segments">${d.segments.map((s,i)=>`<div class="sv-seg"><input aria-label="Nazwa odcinka" data-seg="${i}" data-prop="name" value="${C.esc(s.name)}"><input aria-label="Długość mm" type="number" data-seg="${i}" data-prop="lengthMm" value="${s.lengthMm}"><input aria-label="Kąt stopnie" type="number" data-seg="${i}" data-prop="angleDeg" value="${s.angleDeg}"><button type="button" data-del-seg="${i}" aria-label="Usuń odcinek">×</button></div>`).join('')}</div><p class="sv-hint">Długości i kąty można zmieniać osobno dla każdego ramienia U/L.</p></section>
 <section class="sv-section"><h3>Lista elementów (${d.objects.length})</h3><div class="sv-object-list">${list()}</div></section>
-${o?`<section class="sv-section"><div class="sv-side-line"><h3>Wybrany element · ${kinds[o.kind]}</h3><div class="sv-side-line"><button type="button" data-action="rotate-ccw" title="Obróć -15°">↶ −15°</button><button type="button" data-action="rotate-cw" title="Obróć +15°">↷ +15°</button>${mountKind(o)?'<button type="button" class="sv-detail-open" data-action="edit-detail">▣ Otwórz detal blaszki</button>':''}<button type="button" data-action="duplicate">Duplikuj</button><button class="sv-btn-danger" data-action="delete">Usuń</button></div></div><div class="sv-fields">${field('label','Opis',o.label)}${field('xMm','Od początku X (mm)',o.xMm,'number')}${field('zMm','Wysokość Z (mm)',o.zMm,'number')}${o.kind==='post'||o.kind==='note'?'':`<label><span>Rodzaj mocowania</span><select data-edit="kind">${Object.entries(kinds).filter(([k])=>k!=='post'&&k!=='note').map(([k,v])=>[k,v]).map(([k,n])=>`<option value="${k}" ${o.kind===k?'selected':''}>${n}</option>`).join('')}</select></label>${faceSelect(o.face||'front',o.kind)}${field('plateWidthMm','Szerokość blachy (mm)',o.plateWidthMm,'number')}${field('plateHeightMm','Wysokość blachy (mm)',o.plateHeightMm,'number')}${field('holeDiaMm','Średnica otworów Ø(mm)',o.holeDiaMm,'number')}${field('holeCount','Liczba otworów',o.holeCount,'number',1)}${holePatternSelect(o.holePattern)}${field('holeEdgeMm','Margines otworów (mm)',o.holeEdgeMm,'number')}${field('rotationDeg','Obrót blachy (°)',o.rotationDeg,'number',1)}${field('yawDeg','Kierunek wspornika w rzucie (°)',o.yawDeg,'number',1)}${field('projectionMm','Wysięg (mm)',o.projectionMm,'number')}${field('dropMm','Opad (mm)',o.dropMm,'number')}${['beam','brace','step','panel'].includes(o.kind)?`${field('spanMm','Długość w poziomie (mm)',o.spanMm,'number')}${field('riseMm','Różnica wysokości (mm)',o.riseMm,'number')}${field('profile','Profil elementu',o.profile)}`:''}`}</div><p class="sv-hint">Przeciągaj swobodnie elementy, duplikuj słupki i mocowania oraz ustawiaj mocowania pod balustradą albo do ściany.</p></section>`:'<section class="sv-section"><h3>Właściwości</h3><p class="sv-hint">Zaznacz słupek lub mocowanie w rysunku albo na liście.</p></section>'}
+${o?`<section class="sv-section"><div class="sv-side-line"><h3>Wybrany element · ${kinds[o.kind]}</h3><div class="sv-side-line"><button type="button" data-action="rotate-ccw" title="Obróć -15°">↶ −15°</button><button type="button" data-action="rotate-cw" title="Obróć +15°">↷ +15°</button>${mountKind(o)?'<button type="button" class="sv-detail-open" data-action="edit-detail">▣ Otwórz detal blaszki</button>':''}<button type="button" data-action="duplicate">Duplikuj</button><button class="sv-btn-danger" data-action="delete">Usuń</button></div></div><div class="sv-fields">${field('label','Opis',o.label)}${field('xMm','Od początku X (mm)',o.xMm,'number')}${field('zMm','Wysokość Z (mm)',o.zMm,'number')}${o.kind==='post'||o.kind==='note'?'':`<label><span>Rodzaj elementu</span><select data-edit="kind">${Object.entries(kinds).filter(([k])=>k!=='post'&&k!=='note').map(([k,v])=>[k,v]).map(([k,n])=>`<option value="${k}" ${o.kind===k?'selected':''}>${n}</option>`).join('')}</select></label>${faceSelect(o.face||'front',o.kind)}${field('plateWidthMm','Szerokość blachy (mm)',o.plateWidthMm,'number')}${field('plateHeightMm','Wysokość blachy (mm)',o.plateHeightMm,'number')}${field('holeDiaMm','Średnica otworów Ø(mm)',o.holeDiaMm,'number')}${field('holeCount','Liczba otworów',o.holeCount,'number',1)}${holePatternSelect(o.holePattern)}${field('holeEdgeMm','Margines otworów (mm)',o.holeEdgeMm,'number')}${field('rotationDeg','Obrót blachy (°)',o.rotationDeg,'number',1)}${field('yawDeg','Kierunek wspornika w rzucie (°)',o.yawDeg,'number',1)}${field('projectionMm','Wysięg (mm)',o.projectionMm,'number')}${field('dropMm','Opad (mm)',o.dropMm,'number')}${['beam','brace','step','panel'].includes(o.kind)?`${field('spanMm','Długość w poziomie (mm)',o.spanMm,'number')}${field('riseMm','Różnica wysokości (mm)',o.riseMm,'number')}${field('profile','Profil elementu',o.profile)}`:''}`}</div><p class="sv-hint">Przeciągaj swobodnie elementy, duplikuj słupki i mocowania oraz ustawiaj mocowania pod balustradą albo do ściany.</p></section>`:'<section class="sv-section"><h3>Właściwości</h3><p class="sv-hint">Zaznacz słupek lub mocowanie w rysunku albo na liście.</p></section>'}
 <section class="sv-section"><h3>Uwagi techniczne</h3><textarea data-notes rows="3">${C.esc(d.notes.join('\n'))}</textarea><p class="sv-note">Wymagania inżynierskie, nośność, kotwy i spoiny nie są zatwierdzane automatycznie.</p></section>
-</aside><main class="sv-work"><div class="sv-view-tabs">${[['front','Elewacja'],['plan','Rzut z góry'],['detail','Detal mocowania'],['bom','Zestawienie']].map(([v,t])=>`<button type="button" data-view="${v}" class="${ref.view===v?'active':''}">${t}</button>`).join('')}<span class="sv-note">Shift+klik — kilka · Ctrl+D — duplikuj · strzałki — przesuń · siatka ${d.snapMm} mm</span></div><div class="sv5-dual">${pane(ref.view,{front:'Elewacja · edycja',plan:'Rzut z góry',detail:'Detal wybranego mocowania',bom:'Zestawienie elementów'}[ref.view],true)}<section class="sv-preview3d ${ref.expanded3d?'sv-maximized':''}"><div class="sv-panehead"><b>Model 3D · wspólne dane</b><div class="sv-paneactions"><button type="button" data-3d="reset">Izometria</button><button type="button" data-3d="front">Przód</button><button type="button" data-3d="top">Góra</button><button type="button" data-3d="maximize">${ref.expanded3d?'✕ Zamknij':'⛶ Powiększ'}</button></div></div><canvas data-sv-3d aria-label="Podgląd przestrzenny tego samego szkicu"></canvas></section></div><div class="sv-quickviews">${[['front','Elewacja'],['plan','Rzut z góry'],['detail','Detal']].filter(([v])=>v!==ref.view).map(([v,title])=>`<article class="sv-mini"><div class="sv-minihead"><strong>${title}</strong><button type="button" data-view="${v}">Otwórz ⤢</button></div><div class="sv-minipaper">${drawingSvg(d,ref.selected,v,[...ref.selection])}</div></article>`).join('')}</div><div class="sv-statrow"><div class="sv-stat"><b>${(sm.lengthMm/1000).toFixed(2)} m</b><small>Łączna długość</small></div><div class="sv-stat"><b>${sm.posts}</b><small>Słupki</small></div><div class="sv-stat"><b>${sm.plates+sm.under}</b><small>Mocowania</small></div><div class="sv-stat"><b>${sm.panelM2.toFixed(2)} m²</b><small>Powierzchnia orientacyjna / szt.</small></div><div class="sv-stat"><b>${sm.massKgEstimate.toFixed(0)} kg</b><small>Szacunek masy modelu / szt.</small></div></div><div class="sv-status"><b>Kontrola geometrii (${issues.length} wskazówek)</b><ul>${issues.length?issues.slice(0,8).map(x=>`<li>${C.esc(x.message)}</li>`).join(''):'<li>Brak wykrytych problemów w prostej kontroli geometrii.</li>'}</ul></div></main></div><div class="sv-footer">SteelVision 10 · Rysunek koncepcyjny. Przed produkcją wymagane są pomiar, obliczenia i weryfikacja mocowań przez projektanta.</div><input data-file type="file" accept=".json,application/json" hidden>`;if(ref.detailOpen){const mount=ref.model.objects.find(x=>x.id===ref.selected);if(mountKind(mount)){wrap.insertAdjacentHTML('beforeend',mountDetailHTML(ref.model,mount));const modal=wrap.querySelector('.sv-detail-shell');if(modal)modal.scrollTop=ref.detailScroll;}else ref.detailOpen=false;}decoratePanels();organizeStudio(d,o,issues);updateQuick();const sidebar=wrap.querySelector('.sv-sidebar');if(sidebar)sidebar.scrollTop=switching?0:lastScroll;host.scrollTop=switching?0:outerScroll;drawPreview3D();}
+</aside><main class="sv-work"><div class="sv-view-tabs">${[['front','Elewacja'],['plan','Rzut z góry'],['detail','Detal mocowania'],['bom','Zestawienie']].map(([v,t])=>`<button type="button" data-view="${v}" class="${ref.view===v?'active':''}">${t}</button>`).join('')}<span class="sv-note">Shift+klik — kilka · Ctrl+D — duplikuj · strzałki — przesuń · siatka ${d.snapMm} mm</span></div><div class="sv5-dual">${pane(ref.view,{front:'Elewacja · edycja',plan:'Rzut z góry',detail:'Detal wybranego mocowania',bom:'Zestawienie elementów'}[ref.view],true)}<section class="sv-preview3d ${ref.expanded3d?'sv-maximized':''}"><div class="sv-panehead"><b>Model 3D · wspólne dane</b><div class="sv-paneactions"><button type="button" data-3d="reset">Izometria</button><button type="button" data-3d="front">Przód</button><button type="button" data-3d="top">Góra</button><button type="button" data-3d="maximize">${ref.expanded3d?'✕ Zamknij':'⛶ Powiększ'}</button></div></div><canvas data-sv-3d aria-label="Podgląd przestrzenny tego samego szkicu"></canvas></section></div><div class="sv-quickviews">${[['front','Elewacja'],['plan','Rzut z góry'],['detail','Detal']].filter(([v])=>v!==ref.view).map(([v,title])=>`<article class="sv-mini"><div class="sv-minihead"><strong>${title}</strong><button type="button" data-view="${v}">Otwórz ⤢</button></div><div class="sv-minipaper">${drawingSvg(d,ref.selected,v,[...ref.selection])}</div></article>`).join('')}</div><div class="sv-statrow"><div class="sv-stat"><b>${(sm.lengthMm/1000).toFixed(2)} m</b><small>Łączna długość</small></div><div class="sv-stat"><b>${sm.posts}</b><small>Słupki</small></div><div class="sv-stat"><b>${sm.plates+sm.under}</b><small>Mocowania</small></div><div class="sv-stat"><b>${sm.panelM2.toFixed(2)} m²</b><small>Powierzchnia orientacyjna / szt.</small></div><div class="sv-stat"><b>${sm.massKgEstimate.toFixed(0)} kg</b><small>Szacunek masy modelu / szt.</small></div></div><div class="sv-status"><b>Kontrola geometrii (${issues.length} wskazówek)</b><ul>${issues.length?issues.slice(0,8).map(x=>`<li>${C.esc(x.message)}</li>`).join(''):'<li>Brak wykrytych problemów w prostej kontroli geometrii.</li>'}</ul></div></main></div><div class="sv-footer">SteelVision 11 · Rysunek koncepcyjny. Przed produkcją wymagane są pomiar, obliczenia i weryfikacja mocowań przez projektanta.</div><input data-file type="file" accept=".json,application/json" hidden>`;if(ref.detailOpen){const mount=ref.model.objects.find(x=>x.id===ref.selected);if(mountKind(mount)){wrap.insertAdjacentHTML('beforeend',mountDetailHTML(ref.model,mount));const modal=wrap.querySelector('.sv-detail-shell');if(modal)modal.scrollTop=ref.detailScroll;}else ref.detailOpen=false;}decoratePanels();organizeStudio(d,o,issues);updateQuick();const sidebar=wrap.querySelector('.sv-sidebar');if(sidebar)sidebar.scrollTop=switching?0:lastScroll;host.scrollTop=switching?0:outerScroll;drawPreview3D();}
 function selectedAction(action){
-if(['undo','redo'].includes(action))placing='';
+if(action==='edit-lower'){jumpRail(ref.model.extraProfiles.findIndex(p=>p.position==='below'));return}
+if(action==='add-lower'||action==='add-extra-profile'){
+ if(!applyPending())return;
+ try{
+  const d=ref.model;
+  if(d.extraProfiles.length>=40)throw Error('Osiągnięto limit 40 profili.');
+  const next=action==='add-lower'?C.addLowerRail(d):C.normalize({...d,extraProfiles:[...d.extraProfiles,{id:uuid(),label:'Profil górny '+(d.extraProfiles.length+1),profile:d.topRail,gapMm:80,sideMm:0,fullLength:true}]});
+  editModel(()=>{ref.model=next});jumpRail(next.extraProfiles.length-1);
+ }catch(e){alert(e.message)}
+ return;
+}
+if(action==='open-below'){
+ if(ref.model.objects.some(o=>o.kind==='panel')&&!confirm('Usunąć także panele dodane ręcznie?'))return;
+ editModel(()=>{ref.model=C.setInfill(ref.model,'Brak');ref.model.bottomRail='Brak'});return;
+}
+
+if(['multi-pick','same-kind','same-assembly','deselect','offset-move','offset-copy'].includes(action)){seriesAction(action);return}
+if(['undo','redo'].includes(action))cancelPlacement();
 if(action.startsWith('tool-')){openTool(action.slice(5));return}
 if(action==='apply-draft'){if(applyPending())openTool('view');return}
-if(action==='place-start'){
+if(action==='place-start'||['draw-horizontal','draw-beam','draw-brace'].includes(action)){
  if(!applyPending())return;
- placing=insertKind;ref.view='front';ref.zoom=100;ref.expanded=false;tool='view';render();host.scrollTop=0;wrap.focus({preventScroll:true});return;
+ startPoint=null;drawMode=action.startsWith('draw-')?action.slice(5):'';
+ placing=drawMode?(drawMode==='horizontal'?'beam':drawMode):insertKind;ref.view='front';ref.zoom=100;ref.expanded=false;tool='view';render();host.scrollTop=0;wrap.focus({preventScroll:true});return;
 }
 
 if(action==='quick-cancel'){clearDraft();render();return}
@@ -482,7 +635,7 @@ if(action.startsWith('layout-')){
  else draft.layout=layout;
  render();return;
 }
-if(['quick-flight','quick-posts','quick-return'].includes(action)){applyPending(action);return}
+if(['quick-flight','quick-posts','quick-return','quick-scale'].includes(action)){applyPending(action);return}
 if(['print','download-pack','export-svg','export-json','export-dxf'].includes(action)&&!applyPending())return;
 if(['undo','redo'].includes(action)&&dirty()){clearDraft();render();return}
 let o=ref.model.objects.find(x=>x.id===ref.selected);if(action==='remove-infill'){editModel(()=>{ref.model=C.setInfill(ref.model,'Brak');ref.selection=new Set([...ref.selection].filter(id=>ref.model.objects.some(o=>o.id===id)));ref.selected=ref.model.objects.some(x=>x.id===ref.selected)?ref.selected:'';});return;}if(action==='add-underside-bracket'){editModel(()=>{const x=Number(ref.model.objects.find(o=>o.id===ref.selected)?.xMm);const r=C.insertUndersideBracket(ref.model,Number.isFinite(x)?x:C.length(ref.model)/2);ref.model=r.drawing;ref.selected=r.ids[0]||'';ref.selection=new Set(r.ids);});return;}if(action==='select-assembly'){if(!o?.assemblyId)return;ref.selection=new Set(ref.model.objects.filter(x=>x.assemblyId===o.assemblyId).map(x=>x.id));ref.selected=o.id;render();return;}if(action==='edit-detail'){if(mountKind(o)){ref.detailOpen=true;render();}return;}if(action==='close-detail'){ref.detailOpen=false;ref.detailDrag=null;render();return;}if(action==='add-category-mount'){editModel(()=>{const r=C.insertMountPreset(ref.model,'',ref.model.objects.find(x=>x.id===ref.selected)?.xMm,C.normalize(ref.model).heightMm/2);ref.model=r.drawing;ref.selected=r.ids[0]||'';ref.selection=new Set(r.ids);});if(mountKind(ref.model.objects.find(x=>x.id===ref.selected)))ref.detailOpen=true;render();return;}if(action==='make-plate-pair'){const id=o?.id||'';editModel(()=>{const r=C.makeBilateralPlates(ref.model,id);ref.model=r.drawing;ref.selected=r.ids[0]||'';ref.selection=new Set(r.ids);});ref.detailOpen=true;render();return;}if(action==='tools-more'){ref.showAdvanced=!ref.showAdvanced;render();return;}
@@ -498,18 +651,29 @@ if(action==='align-z'){const ids=selectedIds();if(!ids.length)return;const o=ref
 if(action==='space-x'){const ids=selectedIds();if(ids.length<3)return;editModel(()=>{ref.model=C.transformObjects(ref.model,ids,{space:true});});return;}
 if(action==='delete'&&o){const ids=new Set(selectedIds());editModel(d=>d.objects=d.objects.filter(x=>!ids.has(x.id)));ref.selected='';ref.selection.clear();return;}
 if(action==='duplicate'&&o){const ids=selectedIds();editModel(()=>{const r=C.duplicateObjects(ref.model,ids,Math.max(50,Number(ref.model.snapMm)||10),0);ref.model=r.drawing;ref.selected=r.ids.at(-1)||'';ref.selection=new Set(r.ids);});return;}
-if(action==='add-extra-profile'){editModel(d=>d.extraProfiles.push({id:uuid(),label:'Pochwyt dodatkowy '+(d.extraProfiles.length+1),profile:d.topRail,gapMm:80,sideMm:0,fromMm:0,toMm:C.length(d)}));return;}if(action==='add-segment'){editModel(d=>d.segments.push({id:uuid(),name:'Nowy odcinek',lengthMm:1000,angleDeg:0}));return;}
+if(action==='add-segment'){editModel(d=>d.segments.push({id:uuid(),name:'Nowy odcinek',lengthMm:1000,angleDeg:0}));return;}
 if(action==='import-json'){wrap.querySelector('[data-file]')?.click();return;}
 const name=(ref.model.name||'balustrada').replace(/[^\p{L}\p{N}_-]+/gu,'_').slice(0,45)||'SteelVision';if(action==='export-json'){file(name+'.steelvision.json',JSON.stringify(ref.model,null,2),'application/json');return;}if(action==='export-svg'){file(name+'.svg',drawingSvg(ref.model,ref.selected,'sheet'),'image/svg+xml;charset=utf-8');return;}if(action==='export-dxf'){file(name+'.dxf',C.toDXF(ref.model),'application/dxf;charset=utf-8');return;}
 if(action==='print'){const w=window.open('','_blank');if(!w){file((ref.model.name||'steelvision')+'_rysunki_A3.html',fabricationHTML(ref.model),'text/html;charset=utf-8');alert('Przeglądarka zablokowała okno wydruku. Zapisano zestaw HTML do otwarcia i wydruku A3.');return;}w.document.open();w.document.write(fabricationHTML(ref.model));w.document.close();w.focus();return;}}
 
-wrap.addEventListener('click',ev=>{ev.stopPropagation();if(ref.ignoreClick){ref.ignoreClick=false;return;}if(placeOnDrawing(ev))return;let t=ev.target.closest('[data-action],[data-pick],[data-add],[data-view],[data-zoom],[data-maximize],[data-del-seg],[data-rail-remove],[data-3d],[data-object-id],[data-helper],[data-detail-hole-remove]');if(!t)return;if(t.hasAttribute('data-helper')){const x=Number(t.dataset.helperX),z=Number(t.dataset.helperZ),kind=ref.helperKind;if(!Number.isFinite(x)||!Number.isFinite(z))return;editModel(d=>{const obj={id:uuid(),kind,label:kinds[kind]+' · punkt '+(d.objects.length+1),xMm:x,zMm:z,face:kind==='under'?'underside':kind==='wall'?'left':'front',plateWidthMm:kind==='wall'?100:120,plateHeightMm:kind==='wall'?100:25,holeDiaMm:10,holeCount:kind==='plate'?1:kind==='wall'?4:2,rotationDeg:0,yawDeg:0,holePattern:'auto',holeEdgeMm:10,projectionMm:440,dropMm:170};d.objects.push(obj);ref.selected=obj.id;ref.selection=new Set([obj.id]);});return;}
-if(t.dataset.action){if(t.dataset.action==='remove-detail-hole'){const index=Number(t.dataset.hole);const mount=ref.model.objects.find(x=>x.id===ref.selected);if(mountKind(mount)){editModel(d=>{const a=d.objects.find(x=>x.id===ref.selected);const holes=C.detailDims(a).holes.filter((_,i)=>i!==index);a.holePoints=holes;a.holeCount=holes.length;});}return;}selectedAction(t.dataset.action);return}if(t.hasAttribute('data-rail-remove')){let idx=Number(t.dataset.railRemove);editModel(d=>d.extraProfiles.splice(idx,1));return;}if(t.hasAttribute('data-3d')){const a=t.dataset['3d'];if(a==='maximize')ref.expanded3d=!ref.expanded3d;else if(a==='front')ref.cam={yaw:0,pitch:0,zoom:1};else if(a==='top')ref.cam={yaw:0,pitch:Math.PI/2,zoom:1};else ref.cam={yaw:.7,pitch:.53,zoom:1};render();return;}if(t.hasAttribute('data-zoom')){ref.zoom=t.dataset.zoom==='fit'?100:Math.max(75,Math.min(260,ref.zoom+(t.dataset.zoom==='in'?25:-25)));render();return;}if(t.hasAttribute('data-maximize')){ref.view=t.dataset.maximize;ref.expanded=!ref.expanded;render();return;}if(t.dataset.view){placing='';if(narrow())tool='view';ref.view=t.dataset.view;ref.zoom=100;ref.expanded=false;render();return}if(t.dataset.pick||t.dataset.objectId){if(!ref.expanded)tool='edit';ref.panelOpen.add('selection');pick(t.dataset.pick||t.dataset.objectId,ev.shiftKey||ev.ctrlKey||ev.metaKey);render();return}if(t.dataset.delSeg){let idx=Number(t.dataset.delSeg);if(ref.model.segments.length<=1)return;editModel(d=>d.segments.splice(idx,1));return;}if(t.dataset.add){insertAt(t.dataset.add,Math.round(C.length(ref.model)/2),Math.round(ref.model.heightMm/2));return;}});
+wrap.addEventListener('click',ev=>{ev.stopPropagation();if(ref.ignoreClick){ref.ignoreClick=false;return;}if(placeOnDrawing(ev))return;
+const extra=ev.target.closest('[data-extra-profile]');
+if(extra){jumpRail(ref.model.extraProfiles.findIndex(p=>p.id===extra.dataset.extraProfile));return}let t=ev.target.closest('[data-action],[data-pick],[data-add],[data-view],[data-zoom],[data-maximize],[data-del-seg],[data-rail-remove],[data-3d],[data-object-id],[data-helper],[data-detail-hole-remove]');if(!t)return;if(t.hasAttribute('data-helper')){const x=Number(t.dataset.helperX),z=Number(t.dataset.helperZ),kind=ref.helperKind;if(!Number.isFinite(x)||!Number.isFinite(z))return;editModel(d=>{const obj={id:uuid(),kind,label:kinds[kind]+' · punkt '+(d.objects.length+1),xMm:x,zMm:z,face:kind==='under'?'underside':kind==='wall'?'left':'front',plateWidthMm:kind==='wall'?100:120,plateHeightMm:kind==='wall'?100:25,holeDiaMm:10,holeCount:kind==='plate'?1:kind==='wall'?4:2,rotationDeg:0,yawDeg:0,holePattern:'auto',holeEdgeMm:10,projectionMm:440,dropMm:170};d.objects.push(obj);ref.selected=obj.id;ref.selection=new Set([obj.id]);});return;}
+if(t.dataset.action){if(t.dataset.action==='remove-detail-hole'){const index=Number(t.dataset.hole);const mount=ref.model.objects.find(x=>x.id===ref.selected);if(mountKind(mount)){editModel(d=>{const a=d.objects.find(x=>x.id===ref.selected);const holes=C.detailDims(a).holes.filter((_,i)=>i!==index);a.holePoints=holes;a.holeCount=holes.length;});}return;}selectedAction(t.dataset.action);return}if(t.hasAttribute('data-rail-remove')){let idx=Number(t.dataset.railRemove);editModel(d=>d.extraProfiles.splice(idx,1));return;}if(t.hasAttribute('data-3d')){const a=t.dataset['3d'];if(a==='maximize')ref.expanded3d=!ref.expanded3d;else if(a==='front')ref.cam={yaw:0,pitch:0,zoom:1};else if(a==='top')ref.cam={yaw:0,pitch:Math.PI/2,zoom:1};else ref.cam={yaw:.7,pitch:.53,zoom:1};render();return;}if(t.hasAttribute('data-zoom')){ref.zoom=t.dataset.zoom==='fit'?100:Math.max(75,Math.min(260,ref.zoom+(t.dataset.zoom==='in'?25:-25)));render();return;}if(t.hasAttribute('data-maximize')){ref.view=t.dataset.maximize;ref.expanded=!ref.expanded;render();return;}if(t.dataset.view){cancelPlacement();placing='';if(narrow())tool='view';ref.view=t.dataset.view;ref.zoom=100;ref.expanded=false;render();return}if(t.dataset.pick||t.dataset.objectId){if(!ref.expanded)tool='edit';ref.panelOpen.add('selection');pick(t.dataset.pick||t.dataset.objectId,multiPick||ev.shiftKey||ev.ctrlKey||ev.metaKey);render();return}if(t.dataset.delSeg){let idx=Number(t.dataset.delSeg);if(ref.model.segments.length<=1)return;editModel(d=>d.segments.splice(idx,1));return;}if(t.dataset.add){insertAt(t.dataset.add,Math.round(C.length(ref.model)/2),Math.round(ref.model.heightMm/2));return;}});
 
-wrap.addEventListener('input',ev=>{ev.stopPropagation();if(ev.target.matches('[data-quick]'))editQuick(ev.target)});wrap.addEventListener('change',ev=>{ev.stopPropagation();const t=ev.target;if(t.matches('[data-place-kind]')){insertKind=t.value;return}if(t.matches('[data-quick]')){editQuick(t);return}if(t.matches('[data-infill-choice]')){editModel(()=>{ref.model=C.setInfill(ref.model,t.value);if(ref.model.panelType==='Brak'){ref.selected=ref.model.objects.some(o=>o.id===ref.selected)?ref.selected:'';ref.selection=new Set([...ref.selection].filter(id=>ref.model.objects.some(o=>o.id===id)));}});return;}if(t.matches('[data-helper-kind]')){ref.helperKind=t.value;return;}if(t.matches('[data-file]')){const f=t.files?.[0];if(!f)return;if(f.size>1_000_000){alert('Zbyt duży plik (maks. 1 MB).');return}f.text().then(txt=>{let raw=JSON.parse(txt);if(raw.app!=='steelvision-detailer'||raw.schema!==3)throw Error('Nieprawidłowy projekt');clearDraft();totals=false;editModel(()=>{ref.model=C.normalize(raw);ref.selected='';});}).catch(e=>alert('Błąd importu: '+e.message));return;}if(t.matches('[data-notes]')){editModel(d=>{d.notes=t.value.split('\n').slice(0,80)});return;}if(t.matches('[data-seg]')){const idx=Number(t.dataset.seg),k=t.dataset.prop;editModel(d=>{if(d.segments[idx])d.segments[idx][k]=k==='name'?t.value:Number(t.value)});return;}if(t.matches('[data-rail]')){const idx=Number(t.dataset.rail),k=t.dataset.railProp;editModel(d=>{if(d.extraProfiles[idx])d.extraProfiles[idx][k]=['label','profile'].includes(k)?t.value:Number(t.value)});return;}if(t.matches('[data-detail-hole]')){const ix=Number(t.dataset.detailHole),axis=t.dataset.axis;editModel(d=>{const o=d.objects.find(x=>x.id===ref.selected);if(!mountKind(o))return;const holes=C.detailDims(o).holes.map(p=>({...p}));if(holes[ix])holes[ix][axis]=Number(t.value);o.holePoints=holes;o.holeCount=holes.length;});return;}if(t.matches('[data-detail-prop]')){const key=t.dataset.detailProp;editModel(d=>{const o=d.objects.find(x=>x.id===ref.selected);if(!mountKind(o))return;o[key]=['face','holePattern','mountTo'].includes(key)?t.value:Number(t.value);if(key==='holePattern')o.holePoints=[];});return;}if(t.matches('[data-edit]')){
+wrap.addEventListener('input',ev=>{ev.stopPropagation();if(ev.target.matches('[data-quick]'))editQuick(ev.target);if(ev.target.matches('[data-series]')&&Number.isFinite(ev.target.valueAsNumber))series[ev.target.dataset.series]=ev.target.valueAsNumber});wrap.addEventListener('change',ev=>{ev.stopPropagation();const t=ev.target;if(t.matches('[data-place-kind]')){insertKind=t.value;return}if(t.matches('[data-quick]')){editQuick(t);return}if(t.matches('[data-infill-choice]')){editModel(()=>{ref.model=C.setInfill(ref.model,t.value);if(ref.model.panelType==='Brak'){ref.selected=ref.model.objects.some(o=>o.id===ref.selected)?ref.selected:'';ref.selection=new Set([...ref.selection].filter(id=>ref.model.objects.some(o=>o.id===id)));}});return;}if(t.matches('[data-helper-kind]')){ref.helperKind=t.value;return;}if(t.matches('[data-file]')){const f=t.files?.[0];if(!f)return;if(f.size>1_000_000){alert('Zbyt duży plik (maks. 1 MB).');return}f.text().then(txt=>{let raw=JSON.parse(txt);if(raw.app!=='steelvision-detailer'||raw.schema!==3)throw Error('Nieprawidłowy projekt');clearDraft();totals=false;editModel(()=>{ref.model=C.normalize(raw);ref.selected='';});}).catch(e=>alert('Błąd importu: '+e.message));return;}if(t.matches('[data-notes]')){editModel(d=>{d.notes=t.value.split('\n').slice(0,80)});return;}if(t.matches('[data-seg]')){const idx=Number(t.dataset.seg),k=t.dataset.prop;editModel(d=>{if(d.segments[idx])d.segments[idx][k]=k==='name'?t.value:Number(t.value)});return;}if(t.matches('[data-rail]')){
+ const i=+t.dataset.rail,k=t.dataset.railProp,p=ref.model.extraProfiles[i];
+ if(!p)return;
+ const v=k==='fullLength'?t.value==='yes':['label','profile','fit'].includes(k)?t.value.trim():t.valueAsNumber;
+ const L=C.length(ref.model);
+ if(v===''||Number.isNaN(v)||k==='gapMm'&&(v<(p.position==='below'?0:-500)||v>30000)||k==='sideMm'&&Math.abs(v)>1000||k==='fromMm'&&(v<0||v>=p.toMm)||k==='toMm'&&(v>L||v<=p.fromMm)){
+  t.value=p[k];alert('Sprawdź wymiar lub opis. Zakres musi mieścić się w długości '+L+' mm.');return;
+ }
+ editModel(d=>{d.extraProfiles[i][k]=v});return;
+}if(t.matches('[data-detail-hole]')){const ix=Number(t.dataset.detailHole),axis=t.dataset.axis;editModel(d=>{const o=d.objects.find(x=>x.id===ref.selected);if(!mountKind(o))return;const holes=C.detailDims(o).holes.map(p=>({...p}));if(holes[ix])holes[ix][axis]=Number(t.value);o.holePoints=holes;o.holeCount=holes.length;});return;}if(t.matches('[data-detail-prop]')){const key=t.dataset.detailProp;editModel(d=>{const o=d.objects.find(x=>x.id===ref.selected);if(!mountKind(o))return;o[key]=['face','holePattern','mountTo'].includes(key)?t.value:Number(t.value);if(key==='holePattern')o.holePoints=[];});return;}if(t.matches('[data-edit]')){
  if(['infillSpacing','hbarCount'].includes(t.dataset.edit)&&(!t.value||!t.checkValidity())){t.value=ref.model[t.dataset.edit];return}
- let key=t.dataset.edit,old=ref.model.objects.find(x=>x.id===ref.selected),which=old&&['label','xMm','zMm','plateWidthMm','plateHeightMm','holeDiaMm','holeCount','projectionMm','dropMm','spanMm','riseMm','profile','face','kind','rotationDeg','yawDeg','holePattern','holeEdgeMm','plateThicknessMm','sideOffsetMm','mountTo'].includes(key);editModel(d=>{let v=['infillProfile','name','label','topRail','bottomRail','postProfile','panelType','profile','face','kind','holePattern','mountTo'].includes(key)?t.value:Number(t.value);if(which){const o=d.objects.find(x=>x.id===ref.selected);if(o){o[key]=v;if(key==='holeCount'||key==='holePattern')o.holePoints=[];if(key==='kind'){if(v==='under')o.face='underside';else if(v==='wall')o.face='left';else if(o.face==='underside')o.face='front';}}}else d[key]=v;});}});
-wrap.addEventListener('toggle',ev=>{const el=ev.target;if(!el.matches?.('.sv-panelcard'))return;el.open?ref.panelOpen.add(el.dataset.panel):ref.panelOpen.delete(el.dataset.panel);},true);
+ let key=t.dataset.edit,old=ref.model.objects.find(x=>x.id===ref.selected),which=old&&['label','xMm','zMm','plateWidthMm','plateHeightMm','holeDiaMm','holeCount','projectionMm','dropMm','spanMm','riseMm','profile','face','kind','rotationDeg','yawDeg','holePattern','holeEdgeMm','plateThicknessMm','sideOffsetMm','mountTo'].includes(key);editModel(d=>{let v=['infillProfile','name','label','topRail','bottomRail','postProfile','panelType','profile','face','kind','holePattern','mountTo'].includes(key)?t.value:Number(t.value);if(which){const o=d.objects.find(x=>x.id===ref.selected);if(o){o[key]=v;if(key==='holeCount'||key==='holePattern')o.holePoints=[];if(key==='kind'){if(['beam','brace'].includes(v))o.manualProfile=true;if(v==='under')o.face='underside';else if(v==='wall')o.face='left';else if(o.face==='underside')o.face='front';}}}else d[key]=v;});}});
+wrap.addEventListener('toggle',ev=>{const el=ev.target;if(el.matches?.('.sv11-series')&&el.isConnected)ref.seriesOpen=el.open;if(!el.matches?.('.sv-panelcard'))return;el.open?ref.panelOpen.add(el.dataset.panel):ref.panelOpen.delete(el.dataset.panel);},true);
 const dragStart=ev=>{if(placing&&ev.target.closest('.sv-mainpanel svg'))return;const hole=ev.target.closest('[data-hole-grip]');if(hole&&ref.detailOpen){const svg=hole.closest('svg');const mount=ref.model.objects.find(x=>x.id===ref.selected);if(!mount||!svg)return;const index=Number(hole.dataset.holeGrip),p=C.detailDims(mount).holes[index];if(!p)return;ref.detailDrag={svg,index,x:p.x,y:p.y};try{wrap.setPointerCapture(ev.pointerId)}catch(_e){}ev.preventDefault();return;}const handle=ev.target.closest('[data-rotate-object]');if(handle&&ref.view==='front'){
  const id=handle.dataset.rotateObject,o=ref.model.objects.find(x=>x.id===id),svg=handle.closest('svg');
  if(!o||!svg)return;const bounds=svg.getBoundingClientRect(),vb=svg.viewBox.baseVal;
@@ -520,7 +684,7 @@ const dragStart=ev=>{if(placing&&ev.target.closest('.sv-mainpanel svg'))return;c
  wrap.setPointerCapture?.(ev.pointerId);ev.preventDefault();return;
  }
  if(ev.target.matches('[data-sv-3d]')){ref.sceneDrag={x:ev.clientX,y:ev.clientY};ev.target.setPointerCapture?.(ev.pointerId);ev.preventDefault();return;}const g=ev.target.closest('[data-object-id]');if(!g||ref.view!=='front')return;const o=ref.model.objects.find(x=>x.id===g.dataset.objectId);if(!o)return;
- if(ev.shiftKey||ev.ctrlKey||ev.metaKey){pick(o.id,true);render();ev.preventDefault();return;}
+ if(multiPick||ev.shiftKey||ev.ctrlKey||ev.metaKey){pick(o.id,true);render();ev.preventDefault();return;}
  if(!ref.selection.has(o.id))pick(o.id,false);else ref.selected=o.id;
  if(!ref.expanded){tool='edit';ref.panelOpen.add('selection')}
  const svg=g.closest('svg');if(!svg?.querySelector('#sv-front'))return;
@@ -544,6 +708,7 @@ const endDrag=()=>{if(ref.detailDrag){const r=ref.detailDrag;ref.detailDrag=null
 wrap.addEventListener('pointerup',endDrag);wrap.addEventListener('pointercancel',endDrag);wrap.addEventListener('wheel',ev=>{if(!ev.target.matches('[data-sv-3d]'))return;ev.preventDefault();ref.cam.zoom=Math.max(.45,Math.min(3,ref.cam.zoom*(ev.deltaY>0?.9:1.1)));drawPreview3D();},{passive:false});
 wrap.addEventListener('keydown',ev=>{
  const tag=document.activeElement?.tagName;if(['INPUT','TEXTAREA','SELECT'].includes(tag))return;
+ if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('[data-extra-profile]')){ev.preventDefault();jumpRail(ref.model.extraProfiles.findIndex(p=>p.id===ev.target.dataset.extraProfile));return}
  if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('[data-object-id]')){
   ev.preventDefault();pick(ev.target.dataset.objectId,ev.shiftKey);openTool('edit');return;
  }
@@ -557,5 +722,5 @@ wrap.addEventListener('keydown',ev=>{
 });
 const onResize=()=>drawPreview3D();window.addEventListener('resize',onResize);render();return {resize:drawPreview3D,applyPending,hasPending:dirty,getModel:()=>C.normalize(ref.model),setModel:m=>{clearDraft();snapshot();ref.model=C.normalize(m);ref.selected='';ref.selection.clear();tool='size';change(false)},getSheetSVG:()=>drawingSvg(ref.model,ref.selected,'sheet'),destroy:()=>{window.removeEventListener('resize',onResize);host.innerHTML='';},exportDXF:()=>C.toDXF(ref.model)};
 }
-root.SVDetailer={mount,drawingSvg,fabricationHTML,studioSheets,sheetSVG,studioCSS,version:'10.0'};
+root.SVDetailer={mount,drawingSvg,fabricationHTML,studioSheets,sheetSVG,studioCSS,version:'11.0'};
 })(typeof window!=='undefined'?window:globalThis);
