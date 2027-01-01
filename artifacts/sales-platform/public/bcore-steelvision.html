@@ -152,6 +152,10 @@ table{width:100%;border-collapse:collapse;font-size:10.5px}th,td{padding:7px;bor
 .overrideRow input{width:auto}
 .mountSpecBadge{display:inline-block;font-size:8px;padding:2px 5px;border-radius:999px;background:#fff4e6;color:#8a5b2a;border:1px solid #ead0aa;margin-left:4px}
 .mountScheduleToolbar{display:flex;gap:7px;flex-wrap:wrap;margin:8px 0}
+#svEstimate .svEstimateLine{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#svEstimate .svEstimateLine>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px;margin:6px 0}
+#svEstimate .svEstimateLine output,#svEstimateTotal{display:block;color:#175777;font-weight:700}
+#svEstimateTotal{margin:12px 0;font-size:16px}
 .quoteDrivers{margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#f8fafc}
 .driverTags{display:flex;gap:6px;flex-wrap:wrap}
 .driverTag{padding:5px 8px;border-radius:999px;background:#eef3f7;border:1px solid #d5e0e8;font-size:9.5px;color:#4c6479}
@@ -967,6 +971,15 @@ body[data-theme="dark"] .v14-guide button,body[data-theme="dark"] .v14-chip,body
       </div>
     </div>
 
+    <details class="section noPrint" id="svEstimate">
+      <summary style="cursor:pointer;font-size:15px;font-weight:700">Kalkulacja netto według własnych stawek</summary>
+      <p class="notice">Wpisz stawkę za metr balustrady, stopień schodów lub sztukę innego produktu. Ilości uwzględniają wszystkie komplety. Dopłata jest jednorazowa. Kalkulacja pozostaje w otwartej karcie i nie trafia do zapytania. Zapisz CSV przed zamknięciem.</p>
+      <label>Waluta stawek, bez przeliczania kursów<select id="svCurrency"><option>PLN</option><option>DKK</option><option>EUR</option></select></label>
+      <div id="svEstimateBody"></div>
+      <strong id="svEstimateTotal" aria-live="polite"></strong>
+      <button type="button" class="ghost" id="svCostCsv" disabled>Zapisz kalkulację CSV</button>
+    </details>
+
     <div class="section"><h4>Szacunkowy BOM / materiałówka</h4>
       <table><thead><tr><th>Element</th><th>Specyfikacja</th><th>Ilość / długość</th><th>Szac. masa</th><th>Powierzchnia</th></tr></thead><tbody id="bomBody"></tbody></table>
       <div class="notice" style="margin-top:8px">Masa i powierzchnia są orientacyjne i służą do przygotowania wyceny. Profile nietypowe (np. IPE/HEA wg projektu) nie są automatycznie ważone.</div>
@@ -975,7 +988,7 @@ body[data-theme="dark"] .v14-guide button,body[data-theme="dark"] .v14-chip,body
     <div class="section"><h4>Harmonogram mocowań / anchor schedule</h4>
       <div class="mountScheduleToolbar"><button type="button" class="ghost" id="mountCsvBtn">Eksport mocowań CSV</button></div>
       <table><thead><tr><th>#</th><th>Segment / pozycja</th><th>Płaszczyzna</th><th>Kotwa</th><th>Blacha</th><th>Otwory</th></tr></thead><tbody id="mountScheduleBody"></tbody></table>
-      <div class="notice" style="margin-top:8px">Pozycja jest liczona od początku danego segmentu. Przy mocowaniach ręcznych tabela pokazuje rzeczywisty detal każdego punktu.</div>
+      <div class="notice" style="margin-top:8px">W CAD X biegnie od początku rozwinięcia, a Z od poziomu 0. Pozostałe pozycje są mierzone od początku segmentu. Otwór w blasze nie oznacza zatwierdzonej kotwy.</div>
     </div>
 
     <div class="quoteDrivers">
@@ -1757,6 +1770,7 @@ function segIntersect(a,b,c,d){
  if(Math.abs(c1)<1e-9&&onSeg(a,b,c))return true;if(Math.abs(c2)<1e-9&&onSeg(a,b,d))return true;if(Math.abs(c3)<1e-9&&onSeg(c,d,a))return true;if(Math.abs(c4)<1e-9&&onSeg(c,d,b))return true;return false
 }
 function holeCentersMm(spec){
+ if(spec.axes)return spec.axes;
  const pts=holeLocalCoords(spec);return pts.map(([x,y])=>[x*1000,y*1000])
 }
 function minPairDistance(points){
@@ -1854,7 +1868,7 @@ function validateItem(it){
    });
    // mount detail checks
    mounts.forEach((m,i)=>{
-     const s=effectiveMountSpec(it,m),edge=Math.min(+s.holeOffsetX||0,+s.holeOffsetY||0)-(+s.holeDia||0)/2,minEdge=Math.max(0,+it.minPlateEdgeClearMm||0),pair=minPairDistance(holeCentersMm(s)),minPair=Math.max(0,+it.minAnchorSpacingMm||0);
+     const s=effectiveMountSpec(it,m),edge=s.axes?.length===0?Infinity:Math.min(+s.holeOffsetX||0,+s.holeOffsetY||0)-(+s.holeDia||0)/2,minEdge=Math.max(0,+it.minPlateEdgeClearMm||0),pair=minPairDistance(holeCentersMm(s)),minPair=Math.max(0,+it.minAnchorSpacingMm||0);
      if(edge<0)addIssue(out,"blocker","Antykolizja mocowań",`Mocowanie ${i+1}: otwór wychodzi poza obrys / krawędź blachy.`,`Zwiększ blachę, zmniejsz Ø otworu lub zwiększ odsunięcie X/Y.`,"COL-101");
      else if(edge<minEdge)addIssue(out,"warning","Antykolizja mocowań",`Mocowanie ${i+1}: krawędź otworu ma tylko ${edge.toFixed(1)} mm do krawędzi blachy < ${minEdge} mm.`,`Zmień układ otworów lub wymaganie projektu.`,"COL-102");
      if(pair!=null&&pair<minPair)addIssue(out,"warning","Antykolizja mocowań",`Mocowanie ${i+1}: minimalny rozstaw osi otworów ${pair.toFixed(1)} mm < ${minPair} mm.`,`Zwiększ rozstaw otworów / blachę.`,"COL-103");
@@ -1870,6 +1884,7 @@ function validateItem(it){
    for(let i=0;i<mounts.length;i++)for(let j=i+1;j<mounts.length;j++){
      const a=mounts[i],b=mounts[j],qa=customMountPoint(it,a),qb=customMountPoint(it,b),sa=effectiveMountSpec(it,a),sb=effectiveMountSpec(it,b),dist=Math.hypot(qa.p[0]-qb.p[0],qa.p[1]-qb.p[1])*1000;
      const ra=Math.max(+sa.plateW||0,+sa.plateH||0)/2,rb=Math.max(+sb.plateW||0,+sb.plateH||0)/2;
+     if(a.cad&&b.cad&&((a.assemblyId&&a.assemblyId===b.assemblyId)||Math.abs(a.zOffsetMm-b.zOffsetMm)>ra+rb))continue;
      if(dist<.75*(ra+rb))addIssue(out,"blocker","Antykolizja mocowań",`Blachy mocowań ${i+1} i ${j+1} prawdopodobnie nachodzą na siebie (osie ${dist.toFixed(0)} mm).`,`Rozsuń mocowania lub zmień wymiary blach.`,"COL-105")
    }
  }
@@ -2144,11 +2159,78 @@ function completeness(it){
  }
  return {score,missing,warnings:[...new Set(warnings)]}
 }
+// Manual rates live outside the project. Changing or importing a document
+// cannot attach a private estimate to a customer's RFQ.
+const manualRates=new WeakMap();
+function costLines(){
+ const currency=$('#svCurrency').value;
+ return state.items.map((it,i)=>{
+  const unit=it.type==='railing'?'mb':it.type==='stairs'?'stopień':'szt.';
+  const amount=+(it.type==='railing'?itemLength(it):it.type==='stairs'?it.stairSteps*it.qty:+it.qty).toFixed(6);
+  const fields=manualRates.get(it)?.[currency+'-'+it.type]||{};
+  const {rate='',extra=''}=fields;
+  const valid=amount>0&&Number.isFinite(amount)&&/^\d+(?:[.,]\d{1,2})?$/.test(rate)&&(!extra||/^\d+(?:[.,]\d{1,2})?$/.test(extra));
+  const minor=x=>Math.round(Number(x.replace(',','.'))*100);
+  const cents=valid?Math.round(minor(rate)*amount+1e-7)+minor(extra):null;
+  const total=Number.isSafeInteger(cents)?cents:null;
+  return {i,name:it.name,unit,amount,rate,extra,total,currency};
+ });
+}
+function renderCost(){
+ const host=$('#svEstimateBody');
+ host.innerHTML=costLines().map(r=>{
+  const field=(k,label)=>'<label>'+label+'<input autocomplete="off" maxlength="12" inputmode="decimal" type="text" data-cost="'+k+'" data-line="'+r.i+'" placeholder="'+(k==='rate'?'Wpisz stawkę':'0')+'" value="'+escHtml(r[k])+'"></label>';
+  return '<div class="svEstimateLine"><strong>'+(r.i+1)+'. '+escHtml(r.name)+' · '+r.amount+' '+r.unit+'</strong><div>'+field('rate','Netto / '+r.unit)+field('extra','Dopłata za całą pozycję')+'</div><output></output></div>';
+ }).join('');
+ refreshCostTotals();
+}
+function refreshCostTotals(){
+ const rows=costLines(),complete=rows.filter(r=>r.total!=null);
+ const sum=complete.reduce((a,r)=>a+r.total,0);
+ const money=cents=>(cents/100).toLocaleString('pl-PL',{style:'currency',currency:$('#svCurrency').value});
+ const els=$$('#svEstimateBody output');
+ rows.forEach(r=>els[r.i].textContent=r.total!=null?money(r.total):!r.rate?'Brak stawki':'Sprawdź kwotę lub wymiary');
+ const full=complete.length===rows.length;
+ $('#svEstimateTotal').textContent=(full?'Razem netto':('Suma częściowa netto ('+complete.length+' z '+rows.length+')'))+' · '+(complete.length&&Number.isSafeInteger(sum)?money(sum):'—');
+ $('#svCostCsv').disabled=!complete.length||!Number.isSafeInteger(sum);
+ return {rows,full,sum};
+}
+$('#svEstimateBody').addEventListener('input',e=>{
+ const f=e.target,it=state.items[Number(f.dataset.line)];
+ if(!it||!f.dataset.cost)return;
+ const key=$('#svCurrency').value+'-'+it.type;
+ if(!manualRates.has(it))manualRates.set(it,{});
+ const rates=manualRates.get(it);
+ (rates[key]??={})[f.dataset.cost]=f.value.trim();
+ refreshCostTotals();
+});
+$('#svCurrency').onchange=renderCost;
+$('#svCostCsv').onclick=()=>{
+ const {rows,full,sum}=refreshCostTotals(),currency=$('#svCurrency').value;
+ const csv=v15Csv([['Pozycja','Ilość','J.m.','Stawka netto','Dopłata','Netto','Waluta'],
+ ...rows.map(r=>[r.name,r.amount,r.unit,r.rate,r.extra||0,r.total==null?'Brak wyceny':(r.total/100).toFixed(2),currency]),
+ [full?'Razem':'Suma częściowa','','','','',(sum/100).toFixed(2),currency]]);
+ downloadTextFile('B-CORE-kalkulacja-'+currency+'.csv',csv,'text/csv;charset=utf-8');
+};
+
 function renderBom(){
  const rows=bomForItem(current()),tb=$("#bomBody");tb.innerHTML="";
- rows.forEach(r=>{const tr=document.createElement("tr");tr.innerHTML=`<td>${r.name}</td><td>${r.spec}</td><td>${r.length!=null?r.length.toFixed(2)+" m":r.count+" szt."}</td><td>${r.mass!=null?r.mass.toFixed(1)+" kg":"—"}</td><td>${r.area!=null?r.area.toFixed(2)+" m²":"—"}</td>`;tb.appendChild(tr)})
+ rows.forEach(r=>{const tr=document.createElement("tr");tr.innerHTML=`<td>${escHtml(r.name)}</td><td>${escHtml(r.spec)}</td><td>${r.length!=null?r.length.toFixed(2)+" m":r.count+" szt."}</td><td>${r.mass!=null?r.mass.toFixed(1)+" kg":"—"}</td><td>${r.area!=null?r.area.toFixed(2)+" m²":"—"}</td>`;tb.appendChild(tr)})
 }
 function renderMountSchedule(){
+ const cad=savedCad(current()),body=$('#mountScheduleBody');
+ if(body&&cad&&window.SVDetailCore){
+  const {p}=SVDetailCore.workshopPacket(cad);
+  body.replaceChildren();
+  for(const m of p.mounts){
+   const tr=body.insertRow(),support=m.kind==='support';
+   [m.mark,'X '+m.xMm+' / Z '+m.zMm+' mm',m.face||'—',support?'Podpora':m.mountTo||'Do ustalenia',
+    support?m.profile:[m.widthMm,m.heightMm,m.plateThicknessMm].join(' × '),
+    support||!m.holes.length?'—':m.holes.length+' × Ø'+m.holeDiaMm].forEach(t=>tr.insertCell().textContent=t);
+  }
+  if(!p.mounts.length){const cell=body.insertRow().insertCell();cell.colSpan=6;cell.textContent='Brak mocowań na rysunku CAD. Sprawdź sposób montażu.'}
+  return;
+ }
  const tb=$("#mountScheduleBody");if(!tb)return;tb.innerHTML="";const it=current(),mounts=it.mountMode==="custom"?it.customMounts:generateAutoMountSchedule(it);
  mounts.forEach((m,i)=>{const s=effectiveMountSpec(it,m),seg=(it.segments||[])[+m.segment||0],tr=document.createElement("tr"),pos=mountPositionMm(it,m);tr.innerHTML=`<td>${i+1}${m.detailOverride?'<span class="mountSpecBadge">własny</span>':""}</td><td>${seg?.name||("Segment "+(+m.segment+1))}<br><span class="small">${pos} mm od początku</span></td><td>${mountSurfaceLabel(m.surface)}</td><td>${s.anchorType} ${s.anchorDia}<br><span class="small">gł. ${s.embedDepth} mm</span></td><td>${s.plateW}×${s.plateH}×${s.plateT} mm</td><td>${s.holeCount}×Ø${s.holeDia}<br><span class="small">${s.holeType}, X/Y ${s.holeOffsetX}/${s.holeOffsetY}</span></td>`;tb.appendChild(tr)})
 }
@@ -2183,11 +2265,11 @@ function renderSummary(){
  const it=current(),mass=totalMass(),area=totalArea();
  $("#kpiMb").textContent=projectFinishedMb().toFixed(2)+" mb";$("#kpiQty").textContent=totalQty()+" szt.";$("#kpiWeight").textContent=mass.toFixed(0)+" kg";$("#kpiArea").textContent=area.toFixed(1)+" m²";
  $("#curName").textContent=it.name;$("#curMaterialMb").textContent=projectMaterialMb().toFixed(2)+" mb";$("#curMb").textContent=pieceLength(it).toFixed(2)+" mb";$("#curQty").textContent=it.qty;$("#curTotal").textContent=itemLength(it).toFixed(2)+" mb";$("#curPosts").textContent=postsPerPiece(it)*(+it.qty||1);$("#curAnchors").textContent=anchorsForPiece(it)*(+it.qty||1);
- $("#quickTags").innerHTML=`<span class="pill">${typeName(it.type)}</span><span class="pill">${it.material}</span><span class="pill">${it.postProfile}</span><span class="pill">${finishName(it.finish)}</span><span class="pill">${it.mountMode==="custom"?"mocowania ręczne":"mocowania auto"}</span><span class="pill">${it.scope}</span>`;
+ $("#quickTags").innerHTML=`<span class="pill">${typeName(it.type)}</span><span class="pill">${it.material}</span><span class="pill">${it.postProfile}</span><span class="pill">${finishName(it.finish)}</span><span class="pill">${savedCad(it)?"mocowania CAD":it.mountMode==="custom"?"mocowania ręczne":"mocowania auto"}</span><span class="pill">${it.scope}</span>`;
  const ob=$("#orderBody");ob.innerHTML="";state.items.forEach((x,i)=>{const tr=document.createElement("tr");tr.innerHTML=`<td>${i+1}</td><td><strong>${escHtml(x.name)}</strong><div class="small">${typeName(x.type)}</div></td><td>${pieceLength(x).toFixed(2)} mb</td><td>${x.qty}</td><td><strong>${itemLength(x).toFixed(2)} mb</strong></td><td>${finishName(x.finish)}${["powder","galvpowder"].includes(x.finish)?`<div class="small">${x.ral}</div>`:""}</td>`;ob.appendChild(tr)});
  $("#finalDetails").innerHTML=detailsHtml(it);
  // Keep status responsive; calculate large reports only when their step is open.
- if(state.step===6){renderBom();renderMountSchedule();renderQuoteDrivers();renderValidation();renderEngineeringAssistant();renderProductionPack();v14HeavyRenderCount++}
+ if(state.step===6){renderCost();renderBom();renderMountSchedule();renderQuoteDrivers();renderValidation();renderEngineeringAssistant();renderProductionPack();v14HeavyRenderCount++}
  renderProjectGate();if(state.step===1)renderRevisions();
  const c=completeness(it);$("#scoreFill").style.width=c.score+"%";$("#scoreNum").textContent=c.score+"%";
  let txt=[];if(c.missing.length)txt.push("<b>Brakuje:</b> "+c.missing.join(", ")+".");if(c.warnings.length)txt.push("<b>Uwagi:</b><ul class='warnList'>"+c.warnings.map(w=>"<li>"+w+"</li>").join("")+"</ul>");if(!txt.length)txt.push("Dane bieżącej pozycji są kompletne do przygotowania wyceny.");$("#warnings").innerHTML=txt.join("<br>")
@@ -2261,7 +2343,9 @@ $("#importInput").onchange=async e=>{
  }finally{e.target.value=''}
 };
 $("#bomCsvBtn").onclick=()=>{const rows=[["Pozycja","Element","Specyfikacja","Długość_m","Ilość","Masa_kg","Powierzchnia_m2"]];state.items.forEach(it=>bomForItem(it).forEach(r=>rows.push([it.name,r.name,r.spec,r.length??"",r.count??"",r.mass!=null?r.mass.toFixed(2):"",r.area!=null?r.area.toFixed(3):""])));const csv=rows.map(r=>r.map(v=>`"${csvSafe(v).replaceAll('"','""')}"`).join(";")).join("\n");const blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="SteelVision_BOM.csv";a.click();URL.revokeObjectURL(a.href)};
-$("#mountCsvBtn").addEventListener("click",()=>{const it=current(),mounts=it.mountMode==="custom"?it.customMounts:generateAutoMountSchedule(it),rows=[["Nr","Segment","Pozycja_od_poczatku_mm","Plaszczyzna","Kotwa","Srednica","Glebokosc_mm","Blacha_W_mm","Blacha_H_mm","Blacha_T_mm","Otwory","Srednica_otworu_mm","Typ_otworu","Offset_X_mm","Offset_Y_mm"]];mounts.forEach((m,i)=>{const s=effectiveMountSpec(it,m),seg=(it.segments||[])[+m.segment||0];rows.push([i+1,seg?.name||(+m.segment+1),mountPositionMm(it,m),mountSurfaceLabel(m.surface),s.anchorType,s.anchorDia,s.embedDepth,s.plateW,s.plateH,s.plateT,s.holeCount,s.holeDia,s.holeType,s.holeOffsetX,s.holeOffsetY])});const csv=rows.map(r=>r.map(v=>`"${csvSafe(v).replaceAll('"','""')}"`).join(";")).join("\n"),blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="SteelVision_mocowania.csv";a.click();URL.revokeObjectURL(a.href)});
+$("#mountCsvBtn").addEventListener("click",()=>{const it=current();
+ if(savedCad(it))return downloadTextFile('SteelVision_mocowania_CAD.csv',v15AllMountCsv(it),'text/csv;charset=utf-8');
+ const mounts=it.mountMode==="custom"?it.customMounts:generateAutoMountSchedule(it),rows=[["Nr","Segment","Pozycja_od_poczatku_mm","Plaszczyzna","Kotwa","Srednica","Glebokosc_mm","Blacha_W_mm","Blacha_H_mm","Blacha_T_mm","Otwory","Srednica_otworu_mm","Typ_otworu","Offset_X_mm","Offset_Y_mm"]];mounts.forEach((m,i)=>{const s=effectiveMountSpec(it,m),seg=(it.segments||[])[+m.segment||0];rows.push([i+1,seg?.name||(+m.segment+1),mountPositionMm(it,m),mountSurfaceLabel(m.surface),s.anchorType,s.anchorDia,s.embedDepth,s.plateW,s.plateH,s.plateT,s.holeCount,s.holeDia,s.holeType,s.holeOffsetX,s.holeOffsetY])});const csv=rows.map(r=>r.map(v=>`"${csvSafe(v).replaceAll('"','""')}"`).join(";")).join("\n"),blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="SteelVision_mocowania.csv";a.click();URL.revokeObjectURL(a.href)});
 
 $("#rerunQa").addEventListener("click",()=>{renderValidation();alert("Kontrola projektu została przeliczona.")});
 $("#qaCsvBtn").addEventListener("click",()=>{const issues=validateItem(current()),rows=[["Poziom","Kod","Obszar","Problem","Zalecenie"]];if(!issues.length)rows.push(["OK","","Kontrola","Brak wykrytych konfliktów","Wymagana końcowa weryfikacja techniczna"]);issues.forEach(i=>rows.push([i.sev,i.code,i.cat,i.msg,i.fix]));const csv=rows.map(r=>r.map(v=>`"${csvSafe(v).replaceAll('"','""')}"`).join(";")).join("\n"),blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="SteelVision_kontrola_projektu.csv";a.click();URL.revokeObjectURL(a.href)});
@@ -2841,9 +2925,10 @@ function v15ExportSettings(){return {kind:document.getElementById('v15DocType').
 function v15DownloadDoc(){const s=v15ExportSettings(),file=v15SafeFileName()+'_'+s.kind+'_REV_'+(packProjectMeta().revisionCode||'A')+'.html';downloadTextFile(file,v15DocumentHtml(s.kind,s.lang,s.paper),'text/html;charset=utf-8')}
 function v15Preview(){const s=v15ExportSettings(),w=window.open('','_blank');if(!w){v15DownloadDoc();alert('Preview blocked — HTML downloaded. Open the file and print to PDF.');return}w.document.open();w.document.write(v15DocumentHtml(s.kind,s.lang,s.paper));w.document.close();w.focus()}
 function v15Csv(rows){rows=rows.map(row=>row.map(v=>typeof v==='string'&&/^\s*[=+@-]/.test(v)?"'"+v:v));return '\ufeff'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\n')}
-function v15AllMountCsv(){
+function v15AllMountCsv(only=null){
  const rows=[['Item','ID','Segment','Position_mm','Surface','Anchor','Diameter','Embed_mm','Plate_W','Plate_H','Plate_T','Hole_count','Hole_D','Hole_type','Z_mm','Side_mm','Rotation_deg','Yaw_deg','Group','Detail','Hole_axes_X_from_left_Y_from_bottom_mm','Quantity','Profile','Drop_mm','Projection_mm']];
  state.items.forEach((it,i)=>{
+  if(only&&only!==it)return;
   const d=savedCad(it),name=(i+1)+': '+it.name;
   if(d&&window.SVDetailCore){
    const {p}=window.SVDetailCore.workshopPacket(d);
@@ -2993,8 +3078,13 @@ bomForItem=function(it){
 const v18OldFinished=finishedMbForItem;
 finishedMbForItem=function(it){return v18IsCustom(it)?0:v18OldFinished(it)};
 const v18OldMountCount=mountCountPerPiece,v18OldAnchorCount=anchorsForPiece;
-mountCountPerPiece=function(it){return ['gate','fence','stairs','platform','custom'].includes(it.type)?0:v18OldMountCount(it)};
-anchorsForPiece=function(it){return ['gate','fence','stairs','platform','custom'].includes(it.type)?0:v18OldAnchorCount(it)};
+function cadFixings(it){
+ const d=savedCad(it);
+ if(!d||!window.SVDetailCore)return null;
+ return d.objects.filter(o=>['plate','wall','under','hinge'].includes(o.kind));
+}
+mountCountPerPiece=function(it){const ms=cadFixings(it);if(ms)return ms.length;return ['gate','fence','stairs','platform','custom'].includes(it.type)?0:v18OldMountCount(it)};
+anchorsForPiece=function(it){const ms=cadFixings(it);if(ms)return ms.reduce((n,o)=>n+SVDetailCore.detailDims(o).holes.length,0);return ['gate','fence','stairs','platform','custom'].includes(it.type)?0:v18OldAnchorCount(it)};
 const v18OldCutPieces=cutPiecesForItem;
 cutPiecesForItem=function(it){const q=Math.max(1,+it.qty||1),out=[];function push(profile,length,count,label){if(!profile||!(length>0)||!(count>0))return;for(let j=0;j<Math.min(500,count*q);j++)out.push({profile,length,label,item:it.name})}
  if(v18IsCustom(it)){v18Beams(it).forEach((b,i)=>push(b.profile,v18Len(b),1,'profil 3D '+(i+1)));return out}
@@ -3062,7 +3152,23 @@ productionPartsForItem=function(it,ii){
 const v18OldBuildGeom=buildGeom;
 buildGeom=function(it){if(!v18IsCustom(it))return v18OldBuildGeom(it);return {lines:v18Beams(it).map((b,i)=>({a:b.a.slice(),b:b.b.slice(),kind:i%3===0?'accent':i%3===1?'beam':'post',profile:b.profile,elementId:b.id})),plates:[],panels:[],anchors:[]}};
 const v18OldMountSchedule=mountScheduleForQa;
-mountScheduleForQa=function(it){return ['gate','fence','stairs','platform','custom'].includes(it.type)?[]:v18OldMountSchedule(it)};
+mountScheduleForQa=function(it){
+ const objects=cadFixings(it);
+ if(objects&&['railing','screen'].includes(it.type)){
+  const segs=segmentGeometry(it);
+  return objects.map(o=>{
+   let x=o.xMm,index=0;
+   while(index<segs.length-1&&x>segs[index].len*1000+.001){x-=segs[index++].len*1000}
+   const dims=SVDetailCore.detailDims(o),pts=dims.holes;
+   const surface=o.kind==='under'?'underside':o.face;
+   return {id:o.id,segment:index,t:Math.min(1,Math.max(0,x/(segs[index]?.len*1000||1))),offsetMm:o.sideOffsetMm||0,zOffsetMm:o.zMm,surface,
+    cad:true,assemblyId:o.assemblyId,detailOverride:true,detail:{
+     plateW:dims.w,plateH:dims.h,plateT:o.plateThicknessMm,holeCount:pts.length,holeDia:dims.dia,
+     axes:pts.map(p=>[p.x,p.y]),holeOffsetX:Math.min(Infinity,...pts.map(p=>Math.min(p.x,dims.w-p.x))),
+     holeOffsetY:Math.min(Infinity,...pts.map(p=>Math.min(p.y,dims.h-p.y)))}};
+  });
+ }
+ return ['gate','fence','stairs','platform','custom'].includes(it.type)?[]:v18OldMountSchedule(it)};
 /* Custom construction connectivity / overlap checks. No claim of structural approval. */
 function v18Issue(sev,cat,msg,fix,code){return {sev,cat,msg,fix,code}}
 function v18CustomQa(it){const bs=v18Beams(it),issues=[];if(!bs.length)return [v18Issue('blocker','Geometria','Brak profili w modelu 3D.','Narysuj co najmniej jeden odcinek lub wpisz jego współrzędne.','C3D-001')];

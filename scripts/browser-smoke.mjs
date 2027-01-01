@@ -68,6 +68,11 @@ window.addEventListener("load",()=>{
     const emailFile=decodeSteelProject(JSON.stringify({reference:"BCS-QA",design:JSON.parse(v15ProjectJson())}));
     if(!emailFile.state.detailSheets[0].drawing.objects.some(v=>v.holePoints?.[0]?.x===17.5))throw Error("E-mail project lost drawings on import");
     const schedule=v15AllMountCsv();
+    renderMountSchedule();
+    const exact=SVDetailCore.workshopPacket(saved).p.mounts;
+    if(document.querySelectorAll('#mountScheduleBody tr').length!==exact.length||
+      anchorsForPiece(current())!==exact.reduce((n,m)=>n+(m.kind==='support'?0:m.holes.length),0))
+      throw Error("Mounting summary out of sync");
     if(!schedule.includes("17.5 / ")||!schedule.includes("Z1")||!schedule.includes("D1"))throw Error("CAD omitted in fixing CSV");
     const revision=currentProjectHash();
     const before=saved.objects[0].xMm;
@@ -157,6 +162,20 @@ window.addEventListener("load",async()=>{
        Math.abs(beams.length-expected)>.0001||cutPiecesForItem(st).filter(v=>v.label==="policzek").length!==3||
        !productionPartsForItem(st,state.selected).some(v=>v.category==="Stopień"&&v.totalQty===12))
       throw Error("Stair dimensions or quantities differ: "+JSON.stringify([st.type,st.stairSteps,st.stairWidth,beams]));
+    renderCost();
+    const cost=(item,key,v)=>{
+      const input=document.querySelector('[data-line="'+state.items.indexOf(item)+'"][data-cost="'+key+'"]');
+      input.value=v;input.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    cost(r,'rate','703,27');cost(r,'extra','110');cost(st,'rate','150');
+    const amounts=refreshCostTotals();
+    if(amounts.rows[state.items.indexOf(r)].total!==312406||amounts.rows[state.items.indexOf(st)].total!==180000||
+      amounts.sum!==492406||v15ProjectJson().includes('703,27'))throw Error("Invalid private estimate");
+    cost(st,'rate','-8');
+    if(refreshCostTotals().sum!==312406)throw Error('Negative rate accepted');
+    document.querySelector('#svCurrency').value='DKK';renderCost();
+    if(refreshCostTotals().sum!==0)throw Error('Currency rates mixed');
+    if(anchorsForPiece(r)!==0||mountScheduleForQa(r).length!==0)throw Error('Non-existent CAD mount added');
     const marker=document.createElement("div");
     marker.id="bcore-qa-all-8-categories-passed";
     marker.textContent="V4 STUDIO CATEGORIES VERIFIED";
