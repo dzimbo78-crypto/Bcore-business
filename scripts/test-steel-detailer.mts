@@ -354,7 +354,7 @@ test('v7 HTML/CSS exposes exact editable detail dialog and category defaults',()
   assert.ok(ui.includes(marker),marker);
  }
  assert.ok(css.includes('.sv-detail-layout')&&css.includes('sv-detail-hole-table'));
- assert.ok(html.includes('steelvision-detailer-ui.js?v=9'));
+ assert.ok(html.includes('steelvision-detailer-ui.js?v=10'));
  assert.equal((html.match(/bcore-steelvision-bridge\.js/g)||[]).length,1);
 });
 test('v7 mail package carries manual hole layouts, mounting side and exact X/Y coordinates in PDF and CSV',()=>{
@@ -428,7 +428,7 @@ test('v8: advanced calculator has quick configuration and authoritative CAD moun
  assert.ok(core.includes('function setInfill'));
  assert.ok(html.includes('CAD · wspornik pionowy'));
  assert.ok(html.includes('if(detail&&Array.isArray(detail.objects))'));
- assert.ok(html.includes('steelvision-detailer-ui.js?v=9'));
+ assert.ok(html.includes('steelvision-detailer-ui.js?v=10'));
  assert.ok(integration.includes("if(drawing.panelType==='Brak')it.infill='none'"));
  assert.ok(integration.includes('select.value=it.infill'),'form must not override CAD removal during updateAll');
  assert.equal((html.match(/bcore-steelvision-bridge\.js/g)||[]).length,1);
@@ -530,7 +530,7 @@ test('quick stair rebuild links 12 treads, 3 stringers, width and rise into one 
  const fields={steps:12,riseMm:175,runMm:280,widthMm:1050,stringers:3,sides:1};
  const d=C.rebuildStairs(original,fields),p=C.fabricationPlan(d);
  assert.equal(p.lengthMm,3360);assert.equal(p.heightMm,2100);
- assert.equal(p.pieces.filter((o:any)=>o.lengthMm===1050).length,12);
+ assert.equal(p.pieces.filter((o:any)=>o.lengthMm===1050&&o.label.startsWith('Stopień')).length,12);
  const beam=p.pieces.find((o:any)=>o.label.includes('Policzek'));
  assert.equal(beam.count,3);assert.ok(Math.abs(beam.lengthMm-Math.hypot(3360,2100))<.001);
  assert.ok(C.summary(d).massKgEstimate>0);
@@ -548,4 +548,63 @@ test('step schedule uses the selected tread and fixings, never a fallback steel 
  const spec=packet.tables.find((t:any)=>t.title.startsWith('Schody • specyfikacja')).rows;
  assert.ok(spec.some((r:any)=>r[1]==='Blacha testowa'));
  assert.ok(spec.some((r:any)=>r[1]==='50x40x2'));
+});
+
+test('total stair dimensions survive a repeating fraction, step schedule and PDF export',()=>{
+ const input={steps:17,totalRiseMm:2873,totalRunMm:4000,widthMm:1100,stringers:3,sides:2,railHeightMm:1070};
+ const d=C.rebuildStairs(C.productPreset('stairs'),input);
+ const again=C.rebuildStairs(d,C.stairParams(d));
+ for(const doc of [d,again]){
+  const packet=C.workshopPacket(doc),table=packet.tables.find((t:any)=>t.title.startsWith('Poziomy stopnic'));
+  assert.equal(C.length(doc),4000);assert.equal(doc.heightMm,2873);
+  assert.equal(table.rows.length,17);
+  assert.deepEqual([...table.rows.at(-1)],['T17',3764.706,4000,2873,0,1100]);
+  assert.ok(!C.validate(doc).some((w:any)=>w.code==='STAIR_CUSTOM'));
+  assert.ok(!JSON.stringify(packet.tables).includes('235.29411764'));
+  const scene=C.sceneFrom(doc);
+  assert.equal(scene.lines.filter((l:any)=>l.kind==='infill').length,68);
+  assert.equal(scene.lines.filter((l:any)=>l.kind==='accent').length,5);
+  assert.equal(C.summary(doc).posts,10);
+  assert.equal(packet.p.pieces.find((r:any)=>r.label==='Słupek poręczy biegu').count,10);
+  const pts=scene.lines.flatMap((l:any)=>[l.a,l.b]);
+  assert.equal(Math.max(...pts.map((p:any)=>p[1])),.55);
+  assert.equal(Math.max(...pts.map((p:any)=>p[2])),3.943);
+  assert.ok(C.sheetView(packet,'plan').texts.some((r:any)=>r[2]==='W 1100'));
+ }
+ const pdf=Buffer.from(steelAttachments(contact,{state:{items:[{type:'stairs',stairSteps:17}],detailSheets:[{itemIndex:0,drawing:d}]}},'QA-SV10')[0].content,'base64').toString('ascii');
+ assert.ok(pdf.includes('Poziomy stopnic')&&pdf.includes('T17')&&pdf.includes('2873'));
+ assert.throws(()=>C.rebuildStairs(d,{...input,totalRunMm:NaN}));
+ assert.throws(()=>C.rebuildStairs(d,{...input,totalRiseMm:200}));
+ assert.throws(()=>C.rebuildStairs(d,{...input,railHeightMm:0}));
+});
+test('rail presets preserve one post at each corner and independent leg lengths',()=>{
+ const original=C.productPreset('railing',{lengthMm:3000});
+ for(const [layout,angles,bays] of [['I','0',4],['L','90,0',5],['R','0,-90',6],['U','90,0,-90',7]] as const){
+  const options={layout,leftMm:850,frontMm:3200,rightMm:1020,spacingMm:900};
+  const plan=C.railPlan(original,options),d=C.arrangePosts(original,options);
+  assert.equal(d.segments.map((v:any)=>v.angleDeg).join(','),angles);
+  assert.equal(plan.bays,bays);assert.equal(C.length(d),plan.lengthMm);
+  assert.equal(new Set(C.fabricationPlan(d).positions.map((v:any)=>v.xMm)).size,bays+1);
+  assert.equal(C.summary(d).posts,bays+1);
+ }
+ assert.throws(()=>C.arrangePosts(original,{layout:'U',frontMm:1000,spacingMm:900}));
+ assert.throws(()=>C.arrangePosts(original,{layout:'U',frontMm:30000,leftMm:30000,rightMm:30000,spacingMm:100}));
+ assert.equal(original.segments.length,1);
+});
+test('reconciliation keeps mount coordinates and avoids accidental shortening or loss of custom work',()=>{
+ const before=C.insertUndersideBracket(C.productPreset('railing',{lengthMm:3250}),2020).drawing;
+ const it={type:'railing',qty:3,height:112,infill:'glass',postSpacing:90,segments:[{length:4.7,angle:0}]};
+ const after=C.applyItem(before,it);
+ assert.equal(after.panelType,'Szkło');assert.equal(after.quantity,3);
+ assert.equal(C.drawingConflicts(it,after).length,0);
+ assert.deepEqual(C.fabricationPlan(before).mounts,C.fabricationPlan(after).mounts);
+ assert.throws(()=>C.applyItem(after,{...it,segments:[{length:1.75}]}));
+ assert.equal(C.length(before),3250);
+ const stair=C.rebuildStairs(C.productPreset('stairs'),{steps:10,riseMm:180,runMm:290,widthMm:1200,stringers:2,sides:0});
+ const item={type:'stairs',qty:2,stairSteps:11,stairRise:17,stairRun:28,stairWidth:95,stairSides:1,stairStringers:2,stairStringerProfile:'140x60x3'};
+ const s=C.applyItem(stair,item);
+ assert.equal(C.length(s),3080);assert.equal(s.flight.widthMm,950);
+ assert.equal(C.drawingConflicts(item,s).length,0);
+ stair.objects.find((o:any)=>o.kind==='step').zMm+=5;
+ assert.throws(()=>C.applyItem(stair,item));
 });

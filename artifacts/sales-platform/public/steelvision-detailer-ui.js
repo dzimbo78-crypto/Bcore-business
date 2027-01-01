@@ -80,14 +80,22 @@ function fabricationHTML(raw){
  return `<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>${C.esc(raw.name)} · zestaw rysunków A3</title><style>@page{size:A3 landscape;margin:12mm;@bottom-right{content:counter(page) " / " counter(pages);font:10px Arial}}body{margin:0;background:#e8eef2;font:14px Arial}.toolbar{background:#173853;padding:13px;position:sticky;top:0;text-align:center}.toolbar button{font:inherit;color:#123952;border:none;padding:9px 18px;border-radius:4px;cursor:pointer}.svdoc{max-width:1220px;margin:16px auto}@media print{body{background:white}.toolbar{display:none}.svdoc{max-width:none}}${studioCSS}</style></head><body><div class="toolbar"><button onclick="window.print()">Drukuj / Zapisz PDF A3</button></div>${pages}</body></html>`;
 }
 const faceSelect=(val='front',kind='plate')=>{const opts=(kind==='wall'?[['left','Lewa ściana'],['right','Prawa ściana'],['front','Czoło'],['back','Tył']]:kind==='under'?[['underside','Spód balkonu'],['front','Czoło'],['back','Tył']]:[['front','Przód'],['back','Tył'],['left','Lewa'],['right','Prawa'],['underside','Spód']]).map(([v,t])=>`<option value="${v}" ${v===val?'selected':''}>${t}</option>`).join('');return `<label><span>Strona / powierzchnia</span><select data-edit="face">${opts}</select></label>`};
-function geom(raw){const d=C.normalize(raw),L=C.length(d),hi=Math.max(d.heightMm,...d.objects.map(o=>o.zMm+(['beam','step','brace','panel'].includes(o.kind)?o.riseMm:0)),...d.extraProfiles.map(p=>C.extraProfileHeight(d,p)+C.profileSection(p.profile).b/2)),lo=Math.min(-d.lowerExtensionMm,...d.objects.map(o=>o.kind==='under'||o.kind==='support'?o.zMm-o.dropMm:o.zMm));const s=Math.min(.25,842/Math.max(L,350),344/Math.max(hi-lo,350)),sx=x=>55+x*s,sy=z=>435-(z-lo)*s;return {d,L,s,sx,sy};}
+function geom(raw){const d=C.normalize(raw),L=C.length(d),hi=Math.max(d.heightMm+(d.flight?.sides?d.flight.railHeightMm:0),...d.objects.map(o=>o.zMm+(['beam','step','brace','panel'].includes(o.kind)?o.riseMm:0)),...d.extraProfiles.map(p=>C.extraProfileHeight(d,p)+C.profileSection(p.profile).b/2)),lo=Math.min(-d.lowerExtensionMm,...d.objects.map(o=>o.kind==='under'||o.kind==='support'?o.zMm-o.dropMm:o.zMm));const s=Math.min(.25,842/Math.max(L,350),344/Math.max(hi-lo,350)),sx=x=>55+x*s,sy=z=>435-(z-lo)*s;return {d,L,s,sx,sy};}
 function drawingSvg(raw,selected='',view='front',selectedGroup=[],showPoints=false){
-const {d,L,s,sx,sy}=geom(raw),E=C.esc,fmt=n=>Math.round(n).toLocaleString('pl-PL'),h=d.heightMm,rail=C.profileSection(d.topRail).b,postW=C.profileSection(d.postProfile).a,railed=['railing','fence','screen','custom'].includes(d.productType); 
+const {d,L,s,sx,sy}=geom(raw),E=C.esc,fmt=n=>C.rnd(n,3).toLocaleString('pl-PL'),h=d.heightMm,rail=C.profileSection(d.topRail).b,postW=C.profileSection(d.postProfile).a,railed=['railing','fence','screen','custom'].includes(d.productType);
 let row=(label,val,x,y)=>`<text x="${x}" y="${y}" fill="#49647a" font-size="10">${E(label)}: <tspan fill="#183b55" font-weight="bold">${E(val)}</tspan></text>`;
 let grid=Array.from({length:23},(_,i)=>`<line x1="${i*50}" y1="75" x2="${i*50}" y2="485" stroke="#edf2f6"/>`).join('')+Array.from({length:9},(_,i)=>`<line x1="0" y1="${75+i*50}" x2="1200" y2="${75+i*50}" stroke="#edf2f6"/>`).join('');
 const title=`<rect width="1200" height="740" fill="white"/><rect x="16" y="16" width="1168" height="708" fill="none" stroke="#a2b5c3" stroke-width="1.6"/><rect x="16" y="16" width="1168" height="53" fill="#142d43"/><text x="34" y="49" fill="white" font-size="20" font-weight="750">STEELVISION · DETAILING</text><text x="1160" y="45" text-anchor="end" fill="#cbd9e4" font-size="12">RYSUNEK KONCEPCYJNY / WERYFIKACJA WYMAGANA</text>`;
 let front=''; if(view==='front'||view==='sheet'){
 front+=`<g id="sv-front" data-scale="${s}" data-x0="55" data-y0="435"><rect x="42" y="76" width="910" height="390" rx="4" fill="url(#papergrid)" stroke="#d2dfe8"/>${railed?`<g stroke="#758a96" fill="none" stroke-width="3"><line x1="${sx(0)}" y1="${sy(h)}" x2="${sx(L)}" y2="${sy(h)}"/><line x1="${sx(0)}" y1="${sy(h-rail)}" x2="${sx(L)}" y2="${sy(h-rail)}"/>${d.bottomRail!=='Brak'?`<line x1="${sx(0)}" y1="${sy(60)}" x2="${sx(L)}" y2="${sy(60)}"/>`:''}</g>`:""}`;
+if(d.flight?.sides){
+ const railing=C.stairRails(d,L);
+ if(railing){
+  const path='M'+sx(0)+' '+sy(railing.height)+'L'+sx(L)+' '+sy(h+railing.height)+
+    railing.stations.map(([x,z])=>'M'+sx(x)+' '+sy(z)+'V'+sy(z+railing.height)).join('');
+  front+='<path d="'+path+'" stroke="#597d8d" stroke-width="2.8" fill="none" pointer-events="none"><title>Poręcz – wysokość '+railing.height+' mm od linii biegu</title></path>';
+ }
+}
 const positions=d.objects.filter(o=>o.kind==='post').slice().sort((a,b)=>a.xMm-b.xMm);if(railed&&d.panelType!=='Brak'&&!d.objects.some(o=>o.kind==='panel')){for(let i=1;i<positions.length;i++){let a=positions[i-1].xMm,b=positions[i].xMm;if(b-a>postW*1.5)front+=`<rect x="${sx(a+postW/2)+1}" y="${sy(h-rail)}" width="${(b-a-postW)*s-2}" height="${(h-rail-60)*s}" fill="#d9e5eb" opacity=".52" stroke="#a9b9c3" stroke-width=".5"/>`;}}
 for(const p of d.extraProfiles){if(p.toMm<=p.fromMm)continue;const center=C.extraProfileHeight(d,p),thickness=C.profileSection(p.profile).b,xa=sx(p.fromMm),xb=sx(p.toMm),top=sy(center+thickness/2),ht=Math.max(3,thickness*s);front+=`<g data-extra-profile="${E(p.id)}"><title>${E(p.label)} · ${E(p.profile)} · odstęp ${p.gapMm} mm · odsunięcie boczne ${p.sideMm} mm</title><rect x="${xa}" y="${top}" width="${Math.max(1,xb-xa)}" height="${ht}" rx="1" fill="#b87f45" stroke="#724b2e" stroke-width="1.2"/><text x="${(xa+xb)/2}" y="${top-7}" font-size="10" text-anchor="middle" fill="#88572e">${E(p.label)} · ${p.gapMm} mm</text></g>`;}
 for(let o of d.objects){const x=sx(o.xMm),y=sy(o.zMm),sel=o.id===selected||selectedGroup.includes(o.id),stroke=sel?'#f08c37':'#187094',lw=sel?3:1.6;let shape='';if(o.kind==='post')shape=`<rect x="${x-postW*s/2}" y="${sy(h)}" width="${Math.max(3,postW*s)}" height="${h*s}" fill="#7292a6" stroke="${stroke}" stroke-width="${lw}"/>`;
@@ -98,7 +106,7 @@ if(o.kind==='note')shape=`<g><circle cx="${x}" cy="${y}" r="10" fill="#f7d29f" s
 if(['beam','brace','step'].includes(o.kind)){const ex=sx(Math.min(L,o.xMm+(o.spanMm||750))),ey=sy(o.zMm+(o.riseMm||0));shape=`<path d="M${x} ${y}L${ex} ${ey}" fill="none" stroke="${sel?'#d27831':o.kind==='brace'?'#6f889d':'#315d79'}" stroke-width="${o.kind==='beam'?5:3}" stroke-linecap="round"/><circle cx="${x}" cy="${y}" r="5" fill="${stroke}"/><circle cx="${ex}" cy="${ey}" r="5" fill="${stroke}"/>`;}
 if(o.kind==='panel'&&d.panelType!=='Brak'){const width=Math.max(10,Math.min(L-o.xMm,o.spanMm||600)*s),ht=Math.max(9,Math.abs(o.riseMm||300)*s);shape=`<rect x="${x}" y="${y-ht}" width="${width}" height="${ht}" fill="#c9dae5" fill-opacity=".62" stroke="${stroke}" stroke-dasharray="5 3" stroke-width="${lw}"/>`;}
 if(o.kind==='hinge')shape=`<g><circle cx="${x}" cy="${y}" r="7" fill="#ebc898" stroke="${stroke}" stroke-width="${lw}"/><circle cx="${x}" cy="${y}" r="3" fill="#174d6e"/></g>`;
-front+=`<g data-object-id="${E(o.id)}" tabindex="0" aria-label="${E(kinds[o.kind]+' '+(o.label||''))}"><title>${E((o.label||kinds[o.kind])+': X '+o.xMm+' mm, Z '+o.zMm+' mm, '+(o.face||'front'))}</title>${shape}</g>`;}
+front+=`<g data-object-id="${E(o.id)}" tabindex="0" aria-label="${E(kinds[o.kind]+' '+(o.label||''))}"><title>${E((o.label||kinds[o.kind])+': X '+C.rnd(o.xMm,3)+' mm, Z '+C.rnd(o.zMm,3)+' mm, '+(o.face||'front'))}</title>${shape}</g>`;}
 if(showPoints){const pts=C.referencePoints(d);front+=`<g class="sv-helpers">${pts.map(pt=>`<g data-helper="1" data-helper-x="${pt.xMm}" data-helper-z="${pt.zMm}" tabindex="0" aria-label="${E(pt.label)}"><title>${E(pt.label)}: X ${pt.xMm}, Z ${pt.zMm} mm · kliknij, aby wstawić element</title><circle cx="${sx(pt.xMm)}" cy="${sy(pt.zMm)}" r="4" fill="white" stroke="#cc7d35" stroke-width="1.4"/><path d="M${sx(pt.xMm)-7} ${sy(pt.zMm)}h14M${sx(pt.xMm)} ${sy(pt.zMm)-7}v14" stroke="#cd9a55" stroke-width=".8" pointer-events="none"/></g>`).join('')}</g>`;}
 const bottom=474,from=sx(0),to=sx(L);front+=`<g stroke="#b15a40" stroke-width="1" fill="none"><line x1="${from}" y1="${bottom}" x2="${to}" y2="${bottom}"/><path d="M${from} ${bottom-5}v10M${to} ${bottom-5}v10"/></g><text x="${(from+to)/2}" y="${bottom-8}" text-anchor="middle" font-size="12" font-weight="750" fill="#a34731">${fmt(L)} mm · ROZWINIĘCIE</text>`;
 front+=`<g stroke="#b15a40" stroke-width="1" fill="none"><line x1="${sx(L)+20}" y1="${sy(0)}" x2="${sx(L)+20}" y2="${sy(h)}"/><path d="M${sx(L)+15} ${sy(0)}h10M${sx(L)+15} ${sy(h)}h10"/></g><text x="${sx(L)+36}" y="${sy(h/2)}" fill="#a34731" font-size="11">${fmt(h)} mm</text></g>`;
@@ -106,6 +114,12 @@ front+=`<g stroke="#b15a40" stroke-width="1" fill="none"><line x1="${sx(L)+20}" 
 let plan=''; {const pts=C.pathPoints(d),xs=pts.map(x=>x[0]),ys=pts.map(x=>x[1]),maxx=Math.max(...xs),minx=Math.min(...xs),maxy=Math.max(...ys),miny=Math.min(...ys),spanx=Math.max(1,maxx-minx),spany=Math.max(1,maxy-miny);const ps=Math.min(170/spanx,104/spany);const px=x=>1058+(x-minx-spanx/2)*ps,py=y=>555-(y-miny-spany/2)*ps;plan=`<rect x="951" y="430" width="216" height="205" fill="#f7fafc" stroke="#cfdee8" rx="6"/><text x="964" y="449" fill="#3a5e77" font-size="11" font-weight="700">RZUT Z GÓRY · PLAN</text><path d="${pts.map((p,i)=>(i?'L':'M')+px(p[0])+' '+py(p[1])).join(' ')}" fill="none" stroke="#135979" stroke-width="4" stroke-linejoin="round"/>`;for(let o of d.objects.filter(x=>['under','wall','plate'].includes(x.kind))){let xy=C.atStation(d,o.xMm);plan+=`<circle cx="${px(xy[0])}" cy="${py(xy[1])}" r="${o.id===selected?6:3.2}" fill="${o.id===selected?'#ed8b31':'#bb7034'}"/><path d="M${px(xy[0])} ${py(xy[1])}l${Math.sin((o.yawDeg||0)*Math.PI/180)*15} ${-Math.cos((o.yawDeg||0)*Math.PI/180)*15}" stroke="#a05f39" stroke-width="1.5"/>`;}plan+=`<text x="962" y="620" fill="#557589" font-size="10">Kąty odcinków edytowalne · mm</text>`;}
 const selectedObj=d.objects.find(x=>x.id===selected)||d.objects.find(x=>['plate','under','wall'].includes(x.kind));let det='';if(selectedObj&&['plate','wall','under'].includes(selectedObj.kind)){let dt=C.detailDims(selectedObj),sc=Math.min(170/dt.w,65/dt.h,3),x0=972,y0=197,w=dt.w*sc,hh=dt.h*sc;det=`<rect x="949" y="83" width="219" height="316" rx="6" fill="#f8fbfd" stroke="#cbdce7"/><text x="964" y="106" font-size="11" font-weight="750" fill="#31556f">DETAL MOCOWANIA</text><text x="964" y="124" font-size="10" fill="#678092">${E(selectedObj.label||kinds[selectedObj.kind])}</text><rect x="${x0+(179-w)/2}" y="${y0}" width="${w}" height="${hh}" fill="#1e6e91" stroke="#0f3f5a" stroke-width="2"/>`+dt.holes.map(ho=>`<circle cx="${x0+(179-w)/2+ho.x*sc}" cy="${y0+ho.y*sc}" r="${dt.dia*sc/2}" fill="white" stroke="#153b57" stroke-width="1.5"/>`).join('')+`<text x="959" y="285" font-size="11" fill="#1c465f">${dt.w} × ${dt.h} mm</text><text x="959" y="303" font-size="11" fill="#1c465f">${dt.holeCount} × Ø${dt.dia} mm</text><text x="959" y="322" font-size="10" fill="#6c8595">Układ otworów: ${dt.pattern}</text>`+(selectedObj.kind==='under'?`<text x="959" y="345" font-size="10" fill="#6c8595">Wysięg: ${selectedObj.projectionMm} mm · opad: ${selectedObj.dropMm} mm</text>`:'')+`<text x="959" y="367" font-size="10" fill="#a54e3d">Obrót ${selectedObj.rotationDeg||0}° / azymut ${selectedObj.yawDeg||0}°</text><text x="959" y="385" font-size="10" fill="#a54e3d">Kotwy / spoiny: do zatwierdzenia</text>`;}else det=`<rect x="949" y="83" width="219" height="316" rx="6" fill="#f8fbfd" stroke="#cbdce7"/><text x="964" y="107" font-size="12" fill="#496e86">Zaznacz mocowanie</text><text x="964" y="128" font-size="10" fill="#6d8595">aby zobaczyć detal blaszek</text>`;
 let extra='';if(view==='plan'){let coords=C.pathPoints(d),xs=coords.map(x=>x[0]),ys=coords.map(x=>x[1]),minx=Math.min(...xs),maxx=Math.max(...xs),miny=Math.min(...ys),maxy=Math.max(...ys),ps=Math.min(780/Math.max(1,maxx-minx),350/Math.max(1,maxy-miny));const xx=x=>70+(x-minx)*ps,yy=y=>305-(y-(miny+maxy)/2)*ps;extra=`<rect x="42" y="90" width="890" height="435" fill="#fafcfd" stroke="#d3e0e8"/><path d="${coords.map((p,i)=>(i?'L':'M')+xx(p[0])+' '+yy(p[1])).join(' ')}" fill="none" stroke="#2a6485" stroke-width="8" stroke-linecap="round"/>`+d.segments.map((g,i)=>{let a=coords[i],b=coords[i+1];return `<text x="${(xx(a[0])+xx(b[0]))/2}" y="${(yy(a[1])+yy(b[1]))/2-13}" font-size="13" font-weight="650" fill="#944a30" text-anchor="middle">${g.lengthMm} mm / ${g.angleDeg}°</text>`}).join('');}
+if(d.flight&&(view==='plan'||view==='sheet')){
+ const g=C.sheetView(C.workshopPacket(d),'plan');
+ const svg=sheetSVG(g,'Rzut schodów').replace(/^<svg[^>]*>/,'').replace('</svg>','');
+ if(view==='plan')extra='<g transform="translate(48 130) scale(.87)">'+svg+'</g>';
+ else plan='<g transform="translate(952 469) scale(.211)">'+svg+'</g>';
+}
 if(view==='bom'){extra=`<rect x="40" y="88" width="890" height="460" fill="white" stroke="#d5e0e7"/><text x="62" y="120" font-size="18" font-weight="700" fill="#1b435d">ZESTAWIENIE ELEMENTÓW (BOM)</text>`+C.bom(d).slice(0,15).map((b,i)=>`<text x="65" y="${165+i*23}" font-size="12" fill="#27465b">${E(b.name.slice(0,75))} — ${b.qty} ${b.unit} ${b.lengthMm?'/ '+b.lengthMm+' mm':''}</text>`).join('');}
 if(view==='detail'){
  const o=selectedObj;
@@ -150,7 +164,7 @@ const list=()=>ref.model.objects.map(o=>`<button type="button" data-pick="${C.es
 function pane(view,title,main=false){const focus=ref.view===view&&ref.expanded,scale=main?ref.zoom:100;return `<section class="sv-viewpanel ${main?'sv-mainpanel':''} ${focus?'sv-maximized':''}" data-pane="${view}"><div class="sv-panehead"><b>${title}</b><div class="sv-paneactions">${main?`<button type="button" data-zoom="out" title="Pomniejsz">−</button><span class="sv-zoomlabel">${ref.zoom}%</span><button type="button" data-zoom="in" title="Powiększ">+</button><button type="button" data-zoom="fit">Dopasuj</button>`:''}<button type="button" data-maximize="${view}" aria-label="${focus?'Zamknij powiększenie':'Powiększ widok'}">${focus?'✕ Zamknij':'⛶ Powiększ'}</button></div></div><div class="sv-paper"><div class="sv-paperinner" style="width:${scale}%;min-width:100%">${drawingSvg(ref.model,ref.selected,view,[...ref.selection],main&&ref.showPoints)}</div></div></section>`}
 
 function drawPreview3D(){
- const canvas=wrap.querySelector('[data-sv-3d]');if(!canvas)return;
+ const canvas=wrap.querySelector('[data-sv-3d]');if(!canvas||!canvas.clientWidth)return;
  const w=Math.max(240,canvas.clientWidth||500),h=Math.max(220,canvas.clientHeight||430),dpr=Math.min(2,window.devicePixelRatio||1);
  canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
  const ctx=canvas.getContext('2d');if(!ctx)return;ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -171,39 +185,226 @@ function drawPreview3D(){
  ctx.fillStyle='#4c6b7f';ctx.font='12px Segoe UI,Arial,sans-serif';ctx.fillText('3D · ten sam model co szkic',15,22);
  ctx.font='10px Segoe UI,Arial,sans-serif';ctx.fillStyle='#7790a2';ctx.fillText('Przeciągnij, aby obracać · kółko, aby przybliżyć',15,h-13);
 }
+// Values typed here are a draft until the next apply, save, print or export.
+// Retain only edited fields so unrelated edits in the inspector are preserved.
+let draft={},totals=false;
+const dirty=()=>Object.keys(draft).length>0;
+const hasWing=()=>Object.hasOwn(draft,'returnMm')||Object.hasOwn(draft,'turn');
+const clearDraft=()=>{draft={}};
+const quickField=k=>wrap.querySelector('[data-quick="'+k+'"]');
 function quickGeometry(d){
- const f=(key,label,value,step=.1)=>`<label><span>${label}</span><input data-quick="${key}" type="number" step="${step}" min="0" value="${C.esc(value)}"></label>`;
- const b=(action,text)=>`<button type="button" data-action="${action}">${text}</button>`;
+ const f=(key,label,value,step='any')=>'<label><span>'+label+'</span><input data-quick="'+key+'" type="number" inputmode="'+(step===1?'numeric':'decimal')+'" step="'+step+'" min="0" value="'+C.esc(draft[key]??C.rnd(value,6))+'"></label>';
+ const b=(action,text,on=false)=>'<button type="button" data-action="'+action+'"'+(on?' aria-pressed="true"':'')+'>'+text+'</button>';
+ const pick=(key,label,value,choices)=>'<label><span>'+label+'</span><select data-quick="'+key+'">'+choices.map(([v,name])=>'<option value="'+v+'" '+(String(draft[key]??value)===String(v)?'selected':'')+'>'+name+'</option>').join('')+'</select></label>';
+ const group=buttons=>'<div class="sv10-choices">'+buttons+'</div>';
  let body='';
  if(d.productType==='stairs'){
   const t=C.stairParams(d);
-  body=f('steps','Liczba stopni',t.steps,1)+f('riseMm','Wys. stopnia [mm]',t.riseMm)+f('runMm','Głębokość [mm]',t.runMm)+f('widthMm','Szer. biegu [mm]',t.widthMm)+f('stringers','Policzki [szt.]',t.stringers,1)+
-   `<label><span>Poręcze</span><select data-quick="sides">${['Brak','Jedna strona','Obie strony'].map((name,i)=>`<option value="${i}" ${i===t.sides?'selected':''}>${name}</option>`).join('')}</select></label>`+
-   b('quick-flight','Przelicz i ustaw bieg')+'<small>Ujednolica stopnie i zmienia policzek. Zachowuje pozostałe mocowania. Po zmianie sprawdź ich położenie.</small>';
+  body=group(b('quick-step','Stopień',!totals)+b('quick-total','Cały bieg',totals))+
+   (totals?f('totalRiseMm','Wysokość H [mm]',d.heightMm)+f('totalRunMm','Rzut poziomy L [mm]',C.length(d)):
+    f('riseMm','Wys. stopnia [mm]',t.riseMm)+f('runMm','Głębokość [mm]',t.runMm))+
+   f('steps','Liczba stopni',t.steps,1)+f('widthMm','Szer. biegu [mm]',t.widthMm)+f('stringers','Policzki [szt.]',t.stringers,1)+
+   pick('sides','Poręcze',t.sides,[[0,'Brak'],[1,'Jedna strona'],[2,'Obie strony']])+
+   f('railHeightMm','Wys. poręczy [mm]',t.railHeightMm)+
+   '<small>Jeden prosty bieg bez podestu. Liczba stopnic i podstopnic jest taka sama. Przeliczenie wyrówna wszystkie stopnie. Wysokość poręczy liczona od linii biegu.</small>'+
+   '<div data-variants></div>'+b('quick-flight','Przelicz i ustaw bieg');
  }else if(['railing','screen','fence'].includes(d.productType)){
-  const front=d.segments.find(g=>g.name==='Front')||d.segments[0];
-  body=f('frontMm',front.name==='Front'?'Front [mm]':'Odcinek 1 [mm]',front.lengthMm)+f('spacingMm','Maks. rozstaw [mm]',d.postIntervalMm)+b('quick-posts','Rozstaw słupki')+f('returnMm','Nowe skrzydło [mm]',380)+
-   '<label><span>Skręt względem końca</span><select data-quick="turn"><option value="90">W lewo 90°</option><option value="-90">W prawo 90°</option></select></label>'+
-   b('quick-return','Dodaj skrzydło i rozstaw słupki')+'<small>Każdy odcinek dzielony osobno. Wspólna oś na narożniku. Mocowania i ręcznie dodane panele pozostają na miejscu.</small>';
+  const front=d.segments.find(g=>g.name==='Front')||d.segments[0],layout=draft.layout||'keep';
+  const wing=(angle)=>d.segments.find(s=>s.angleDeg===angle&&s!==front)?.lengthMm??380;
+  body=group([['keep','Bieżący'],['I','I'],['L','L lewe'],['R','L prawe'],['U','U']].map(([key,title])=>b('layout-'+key,title,key===layout)).join(''))+
+   f('frontMm',front.name==='Front'||layout!=='keep'?'Front [mm]':'Odcinek 1 [mm]',front.lengthMm)+f('spacingMm','Maks. rozstaw [mm]',d.postIntervalMm)+
+   (['U','L'].includes(layout)?f('leftMm','Lewe [mm]',wing(90)):'')+(['U','R'].includes(layout)?f('rightMm','Prawe [mm]',wing(-90)):'')+
+   '<div data-variants></div>'+b('quick-posts',layout==='keep'?'Rozstaw słupki':'Zastosuj układ i rozstaw')+
+   (layout==='keep'?f('returnMm','Nowe skrzydło [mm]',380)+pick('turn','Skręt na końcu',90,[[90,'W lewo 90°'],[-90,'W prawo 90°']])+b('quick-return','Dodaj skrzydło i rozstaw słupki'):'')+
+   '<small>Wspólny słupek w narożniku. Mocowania i panele ręczne zachowują X od początku rozwinięcia. Sprawdź ich położenie po zmianie.</small>';
  }else return '';
- return `<div class="sv9-fast"><strong>${d.productType==='stairs'?'Bieg prosty':'Podział na pola'}</strong><div class="sv-fields">${body}</div><output data-quick-summary aria-live="polite"></output></div>`;
+ return '<div class="sv9-fast"><strong>'+(d.productType==='stairs'?'Bieg prosty':'Układ i podział na pola')+'</strong><div class="sv-fields">'+body+'</div><output data-quick-summary aria-live="polite"></output><div class="sv10-pending" hidden><span>Zmiany czekają na zastosowanie</span>'+b('quick-cancel','Odrzuć zmiany')+'</div></div>';
 }
 function quickInput(){
- return Object.fromEntries([...wrap.querySelectorAll('[data-quick]')].map(e=>[e.dataset.quick,e.value===''?NaN:Number(e.value)]));
+ const values=Object.fromEntries([...wrap.querySelectorAll('[data-quick]')].map(e=>[e.dataset.quick,e.value===''?NaN:Number(e.value)]));
+ if(ref.model.productType!=='stairs'){
+  values.layout=draft.layout||'keep';
+  if(!hasWing())values.returnMm=0;
+ }
+ return values;
+}
+function quickError(message,jump=false){
+ const el=wrap.querySelector('[data-quick-summary]');
+ if(!el)return;
+ el.textContent=message;el.dataset.error='1';
+ if(jump&&tool!=='size'){openTool('size');quickError(message,true);return}
+ if(jump){el.tabIndex=-1;el.focus();el.scrollIntoView({block:'center'})}
+}
+function railPreview(plan){
+ let x=0,y=0;
+ const pts=[[0,0]];
+ for(const g of plan.runs){
+  const a=g.angleDeg*Math.PI/180;
+  x+=g.lengthMm*Math.cos(a);y-=g.lengthMm*Math.sin(a);pts.push([x,y]);
+ }
+ const X=pts.map(p=>p[0]),Y=pts.map(p=>p[1]),x0=Math.min(...X),y0=Math.min(...Y),w=Math.max(...X)-x0,h=Math.max(...Y)-y0,k=Math.min(236/(w||1),72/(h||1));
+ const points=pts.map(([a,b])=>[130+(a-x0-w/2)*k,46+(b-y0-h/2)*k]);
+ let svg='<svg aria-label="Rzut proponowanego układu" viewBox="0 0 260 92"><polyline points="'+points.map(p=>p.join(',')).join(' ')+'" fill="none" stroke="#1b596e" stroke-width="3"/>';
+ plan.fields.forEach(({count},i)=>{
+  const [a,b]=points[i],[c,e]=points[i+1];
+  for(let j=i?1:0;j<=count;j++)svg+='<circle cx="'+(a+(c-a)*j/count)+'" cy="'+(b+(e-b)*j/count)+'" r="'+(i===0&&!j?5:3)+'" fill="'+(i===0&&!j?'#bd5b25':'#1b596e')+'"/>';
+ });
+ return svg+'</svg><small>Pomarańczowy punkt oznacza początek X.</small>'+plan.fields.map(({count,pitch},i)=>'<div class="sv10-pitch"><span>'+C.esc(plan.runs[i].name)+'</span><b>'+count+' × '+C.rnd(pitch,3)+' mm</b></div>').join('');
 }
 function updateQuick(){
  const el=wrap.querySelector('[data-quick-summary]');if(!el)return;
- const t=quickInput(),d=ref.model;
- if(d.productType==='stairs'){
-  const L=t.steps*t.runMm,H=t.steps*t.riseMm,S=Math.hypot(L,H);
-  el.textContent=L>0&&H>0?`Bieg ${C.rnd(L,2)} × ${C.rnd(H,2)} mm • skos ${C.rnd(S,2)} mm • ${C.rnd(Math.atan2(H,L)*180/Math.PI,2)}° • policzki ${C.rnd(S*t.stringers*d.quantity/1000,3)} m łącznie`:'Uzupełnij parametry biegu.';
- }else{
-  const front=d.segments.find(g=>g.name==='Front')||d.segments[0];
-  const count=d.segments.reduce((n,s)=>n+Math.ceil((s===front?t.frontMm:s.lengthMm)/t.spacingMm),0);
-  el.textContent=t.spacingMm>=100?`Rozwinięcie ${C.rnd(C.length(d)-front.lengthMm+t.frontMm,2)} mm • po podziale ${count} pól i ${count+1} słupków na komplet • ${(count+1)*d.quantity} słupków razem`:'Wpisz poprawny rozstaw.';
+ const t=quickInput(),d=ref.model,preview=wrap.querySelector('[data-variants]');
+ const apply=wrap.querySelector('[data-action="apply-draft"]');
+ if(apply){apply.hidden=!dirty();apply.textContent=hasWing()?'Sprawdź skrzydło':'Zastosuj wymiary'}
+ wrap.querySelector('[data-action="undo"]').disabled=!ref.hist.length&&!dirty();
+ wrap.querySelector('[data-action="redo"]').disabled=!ref.future.length||dirty();
+ wrap.querySelector('.sv10-pending').hidden=!dirty();preview.innerHTML='';delete el.dataset.error;
+ try{
+  if(d.productType==='stairs'){
+   const {L,H,runMm,riseMm}=C.stairDimensions(t),S=Math.hypot(L,H);
+   el.textContent='Bieg '+L+' × '+H+' mm • skos '+C.rnd(S,2)+' mm • '+C.rnd(Math.atan2(H,L)*180/Math.PI,2)+'° • policzki '+C.rnd(S*t.stringers*d.quantity/1000,3)+' m łącznie • 2h + g = '+C.rnd(2*riseMm+runMm,2)+' mm';
+   if(totals)preview.innerHTML='<small>Porównaj liczbę stopni przy tych samych H i L. Wymiary w mm.</small>'+[t.steps-1,t.steps,t.steps+1].filter(n=>n>0&&n<=100).map(n=>'<button type="button" data-action="count-'+n+'" aria-pressed="'+(n===t.steps)+'"><b>'+n+' szt.</b> h '+C.rnd(H/n,3)+' · g '+C.rnd(L/n,3)+'</button>').join('');
+  }else{
+   const plan=C.railPlan(d,t);
+   preview.innerHTML=railPreview(plan);
+   el.textContent='Rozwinięcie '+C.rnd(plan.lengthMm,3)+' mm • '+plan.bays+' pól • '+(plan.bays+1)+' słupków na komplet • '+(plan.bays+1)*d.quantity+' słupków razem';
+  }
+ }catch(e){quickError(e.message)}
+}
+function editQuick(input){
+ draft[input.dataset.quick]=input.value;
+ updateQuick();
+}
+function applyPending(action='save'){
+ if(!dirty()&&action==='save')return true;
+ try{
+  const v=quickInput();
+  if(hasWing()&&action!=='quick-return')throw Error('Zmieniono nowe skrzydło. Kliknij „Dodaj skrzydło” albo „Odrzuć zmiany”.');
+  if(action==='quick-return'){
+   v.returnMm=Number(quickField('returnMm').value);
+   if(!v.returnMm)throw Error('Wpisz długość nowego skrzydła.');
+  }
+  const stairs=ref.model.productType==='stairs';
+  if(stairs&&action==='save'&&C.validate(ref.model).some(w=>w.code==='STAIR_CUSTOM'))
+   throw Error('Bieg ma ręczne zmiany. Aby wyrównać stopnie, kliknij „Przelicz i ustaw bieg”.');
+  const next=stairs?C.rebuildStairs(ref.model,v):C.arrangePosts(ref.model,v);
+  clearDraft();if(narrow()&&action!=='save')tool='view';editModel(()=>{ref.model=next});return true;
+ }catch(e){quickError(e.message,true);return false}
+}
+function switchQuickMode(mode){
+ if(mode===totals)return;
+ if(dirty()){
+  try{
+   const t=C.stairDimensions(quickInput());
+   for(const k of ['runMm','riseMm','totalRunMm','totalRiseMm'])delete draft[k];
+   Object.assign(draft,mode?{totalRunMm:t.L,totalRiseMm:t.H}:{runMm:C.rnd(t.runMm,6),riseMm:C.rnd(t.riseMm,6)});
+  }catch(e){quickError(e.message,true);return}
  }
+ totals=mode;render();
 }
 
+// One persistent tool strip. The drawing remains mounted next to the active inspector.
+let tool=window.matchMedia('(max-width: 930px)').matches?'view':'size',placing='',insertKind='plate',lastTool='',lastSelection='';
+const narrow=()=>window.matchMedia('(max-width: 930px)').matches;
+function openTool(next){
+ placing='';tool=next;ref.expanded=false;ref.expanded3d=false;
+ if(next==='edit'){ref.panelOpen.add('selection');ref.panelOpen.add('objects')}
+ if(next==='size')ref.panelOpen.add('geometry');
+ render();host.scrollTop=0;
+}
+function organizeStudio(d,o,issues){
+ const find=s=>wrap.querySelector(s),aside=find('.sv-sidebar'),top=find('.sv-top-right');
+ const btn=(key,text,short=text)=>'<button type="button" aria-pressed="'+(tool===key)+'" data-action="tool-'+key+'"><span>'+text+'</span><i>'+short+'</i></button>';
+ const rail='<nav class="sv10-strip" aria-label="Narzędzia projektu">'+
+   btn('size','Wymiary i profile','Wymiary')+btn('add','＋ Dodaj element','＋ Dodaj')+btn('edit','Edycja'+(selectedIds().length?' ('+selectedIds().length+')':''),'Edycja')+
+   btn('view','Rysunek i 3D','Rysunek')+btn('files','Kontrola i wydruk','Pliki')+
+   '<div class="sv10-history"></div></nav>';
+ wrap.dataset.tool=tool;
+ wrap.insertAdjacentHTML('afterbegin',rail);
+ const undo=find('[data-action="undo"]'),redo=find('[data-action="redo"]');
+ undo.setAttribute('aria-label','Cofnij');redo.setAttribute('aria-label','Ponów');
+ undo.disabled=!ref.hist.length&&!dirty();redo.disabled=!ref.future.length||dirty();
+ find('.sv10-history').append(undo,redo);
+ const section=(key,title,desc)=>{
+  const box=document.createElement('div');box.className='sv10-section';box.dataset.group=key;
+  box.innerHTML='<h3>'+title+'</h3><p>'+desc+'</p>';aside.append(box);return box;
+ };
+ const card=k=>find('[data-panel="'+k+'"]');
+ const size=section('size','Wymiary i profile','Ustal geometrię. Zastosuj zmiany, aby odświeżyć rysunek.');
+ const fast=find('.sv9-fast');
+ if(fast)size.append(fast);
+ size.append(card('geometry'),card('segments'),card('extra'));
+ if(d.flight){
+  for(const key of ['heightMm','postIntervalMm','topRail','bottomRail','postProfile']){
+   const input=size.querySelector('[data-edit="'+key+'"]');if(input)input.closest('label').hidden=true;
+  }
+  card('segments').querySelector('summary').textContent='Odcinki niestandardowe';
+ }
+ const add=section('add','Dodaj element','Wskaż pozycję na elewacji albo użyj przycisków poniżej, aby wstawić element na środku.');
+ const picker=document.createElement('div');picker.className='sv10-picker';
+ picker.innerHTML='<label>Element do wstawienia<select data-place-kind>'+Object.entries(kinds).map(([k,name])=>'<option value="'+k+'" '+(k===insertKind?'selected':'')+'>'+name+'</option>').join('')+'</select></label><button type="button" data-action="place-start">⌖ Wskaż na rysunku</button>';
+ add.append(picker,find('.sv-toolbar'),find('.sv8-simplebar'),find('.sv-cadbar'));
+ const edit=section('edit',o?C.esc(o.label||kinds[o.kind]):'Wybierz element',o?'Zmień współrzędne w mm lub przeciągnij element na elewacji.':'Kliknij element na rysunku lub wybierz go z listy.');
+ const bulk=find('.sv-bulk');
+ if(o)edit.append(card('selection'));
+ edit.append(card('objects'),bulk);
+ if(!o)edit.append(card('selection'));
+ for(const b of bulk.querySelectorAll('button')){
+  const key=b.dataset.action;
+  b.disabled=key==='paste'?!ref.clipboard.length:key==='space-x'?selectedIds().length<3:!o;
+ }
+ if(o&&!mountKind(o)){
+  for(const el of edit.querySelectorAll('[data-edit]')){
+   if(!['label','xMm','zMm','kind','spanMm','riseMm','profile'].includes(el.dataset.edit)&&!(el.dataset.edit==='dropMm'&&o.kind==='support'))el.closest('label').hidden=true;
+  }
+ }
+ const files=section('files','Kontrola i wydruk','Sprawdź wymiary, dodaj uwagi i wybierz format zapisu.');
+ const list=document.createElement('ul');list.className='sv10-checks';
+ const errors=issues.filter(x=>x.level!=='info');
+ list.innerHTML=errors.length?errors.map(x=>'<li>'+C.esc(x.message)+'</li>').join(''):'<li>Kontrola geometrii bez ostrzeżeń. Wymagana weryfikacja projektanta.</li>';
+ files.append(list,card('notes'),top);
+ find('.sv-top').remove();
+ const status=document.createElement('div');status.className='sv10-state';status.setAttribute('role','status');
+ const info=d.flight?d.flight.steps+' stopni · '+C.rnd(d.flight.widthMm,3)+' mm szer.':d.segments.length+' odc. · '+d.objects.filter(v=>v.kind==='post').length+' słupków';
+ status.innerHTML='<span>'+C.rnd(C.length(d),3)+' × '+d.heightMm+' mm · '+info+' · '+d.quantity+' szt.</span><button type="button" data-action="apply-draft" hidden>Zastosuj wymiary</button>'+
+   (errors.length?'<button type="button" data-action="tool-files">Uwagi ('+errors.length+')</button>':'');
+ if(placing){
+  status.classList.add('sv10-insert');
+  status.innerHTML='<span>Wskaż miejsce na elewacji • '+C.esc(kinds[placing])+'</span><button type="button" data-action="tool-add">Anuluj</button>';
+ }
+ wrap.classList.toggle('sv10-placing',!!placing);
+ find('.sv10-strip').after(status);
+ for(const group of aside.querySelectorAll('[data-group]'))group.hidden=group.dataset.group!==tool;
+}
+function insertAt(kind,x,z){
+ if(!Object.hasOwn(kinds,kind))return;
+ if(ref.model.objects.length>=400){alert('Limit 400 elementów. Podziel projekt na pozycje.');return}
+ const L=C.length(ref.model),span=Math.min(750,L);
+ if(['beam','brace','step','panel'].includes(kind))x=Math.min(x,L-1);
+ const pos=Math.max(0,Math.min(L,x));
+ placing='';tool='edit';ref.view='front';ref.expanded=false;ref.panelOpen.add('selection');
+ editModel(d=>{
+  const o={id:uuid(),kind,label:kinds[kind]+' '+(d.objects.length+1),xMm:pos,zMm:kind==='post'||kind==='under'?0:z,
+   plateWidthMm:kind==='plate'?60:kind==='wall'?100:120,plateHeightMm:kind==='wall'?100:25,holeDiaMm:10,
+   holeCount:kind==='plate'?1:kind==='wall'?4:2,projectionMm:440,dropMm:170,spanMm:Math.min(span,L-pos),
+   riseMm:kind==='brace'?650:kind==='panel'?400:0,profile:d.postProfile,face:kind==='under'?'underside':kind==='wall'?'left':'front'};
+  d.objects.push(o);ref.selected=o.id;ref.selection=new Set([o.id]);
+ });
+ host.scrollTop=0;
+}
+function placeOnDrawing(ev){
+ const svg=ev.target.closest('.sv-mainpanel svg');
+ if(!placing||!svg||ref.view!=='front')return false;
+ const matrix=svg.getScreenCTM();if(!matrix)return true;
+ const local=new DOMPoint(ev.clientX,ev.clientY).matrixTransform(matrix.inverse()),g=geom(ref.model);
+ const step=Number(ref.model.snapMm)||1,round=v=>C.rnd(Math.round(v/step)*step,3);
+ const x=round((local.x-g.sx(0))/g.s),z=round((g.sy(0)-local.y)/g.s);
+ if(x<0||x>g.L+step/2||z< -1000||z>30000){
+  wrap.querySelector('.sv10-insert span').textContent='Kliknij w zakresie X od 0 do '+C.rnd(g.L,3)+' mm, w obszarze elewacji.';return true;
+ }
+ const pt=C.snapToReference(ref.model,Math.min(x,g.L),z,{enabled:ref.snapToPoints,radiusMm:65});
+ insertAt(placing,pt.xMm,pt.zMm);return true;
+}
 function decoratePanels(){
  const aside=wrap.querySelector('.sv-sidebar');if(!aside)return;
  const ids=['geometry','extra','segments','objects','selection','notes'];
@@ -214,47 +415,64 @@ function decoratePanels(){
   section.before(details);details.append(summary,section);if(heading)heading.style.display='none';
  });
 }
-function render(){const previousSidebar=wrap.querySelector('.sv-sidebar'),lastScroll=previousSidebar?.scrollTop||0,outerScroll=host.scrollTop,oldDetailScroller=wrap.querySelector('.sv-detail-shell');if(oldDetailScroller)ref.detailScroll=oldDetailScroller.scrollTop;let d=ref.model,o=d.objects.find(x=>x.id===ref.selected),sm=C.summary(d),issues=C.validate(d);wrap.innerHTML=`<div class="sv-top"><div><h2>${C.esc(C.PRODUCT_TYPES?.[d.productType]||'Konstrukcja')} · Studio rysunku</h2><small>Wybierz element → przesuń → ustaw parametry → zapisz rysunek</small></div><div class="sv-top-right"><button type="button" data-action="undo" title="Cofnij">↶</button><button type="button" data-action="redo" title="Ponów">↷</button><button type="button" data-action="export-json">↓ JSON</button><button type="button" data-action="import-json">↑ Import</button><button type="button" data-action="export-svg">↓ SVG</button><button type="button" data-action="export-dxf">↓ DXF</button><button type="button" class="primary" data-action="print">Rysunki wykonawcze A3 / PDF</button><button type="button" data-action="download-pack">↓ Arkusze A3 (HTML)</button></div></div>
+function render(){
+ if(ref.selected&&ref.selected!==lastSelection&&!ref.detailOpen&&!ref.expanded&&!placing){
+  tool='edit';ref.panelOpen.add('selection');
+ }
+ const switching=tool!==lastTool||ref.selected!==lastSelection;lastSelection=ref.selected;lastTool=tool;
+ const previousSidebar=wrap.querySelector('.sv-sidebar'),lastScroll=previousSidebar?.scrollTop||0,outerScroll=host.scrollTop,oldDetailScroller=wrap.querySelector('.sv-detail-shell');if(oldDetailScroller)ref.detailScroll=oldDetailScroller.scrollTop;let d=ref.model,o=d.objects.find(x=>x.id===ref.selected),sm=C.summary(d),issues=C.validate(d);wrap.innerHTML=`<div class="sv-top"><div><h2>${C.esc(C.PRODUCT_TYPES?.[d.productType]||'Konstrukcja')} · Studio rysunku</h2><small>Wybierz element → przesuń → ustaw parametry → zapisz rysunek</small></div><div class="sv-top-right"><button type="button" data-action="undo" title="Cofnij">↶</button><button type="button" data-action="redo" title="Ponów">↷</button><button type="button" data-action="export-json">↓ JSON</button><button type="button" data-action="import-json">↑ Import</button><button type="button" data-action="export-svg">↓ SVG</button><button type="button" data-action="export-dxf">↓ DXF</button><button type="button" class="primary" data-action="print">Drukuj rysunki A3 / PDF</button><button type="button" data-action="download-pack">↓ Arkusze A3 (HTML)</button></div></div>
 <div class="sv8-simplebar" role="group" aria-label="Szybka konfiguracja konstrukcji">
- <div class="sv8-simplebox"><strong>01 · Wypełnienie</strong>
+ <div class="sv8-simplebox"><strong>Wypełnienie</strong>
   <label class="sv8-choice"><span>Typ</span><select data-infill-choice aria-label="Rodzaj wypełnienia">
-  ${[...new Set(['Brak','Blacha pełna','Szkło','Płyta HPL',d.panelType])].map(v=>`<option value="${C.esc(v)}" ${d.panelType===v?'selected':''}>${C.esc(v)}</option>`).join('')}
+  ${[...new Set([...Object.values(C.infillNames),'Płyta HPL',d.panelType])].map(v=>`<option value="${C.esc(v)}" ${d.panelType===v?'selected':''}>${C.esc(v)}</option>`).join('')}
   </select></label><button type="button" data-action="remove-infill" class="${d.panelType==='Brak'?'sv8-on':''}">✕ Usuń / bez wypełnienia</button>
   <small>${d.panelType==='Brak'?'Brak panelu w rysunku, 3D i materiałówce.':'Wypełnienie widoczne w podglądach i zestawieniu.'}</small>
  </div>
- <div class="sv8-simplebox"><strong>02 · Mocowania</strong>
+ <div class="sv8-simplebox"><strong>Mocowania</strong>
   <button class="sv8-primary" type="button" data-action="add-underside-bracket">＋ Wspornik pod płytę · 2 blaszki</button>
   <button type="button" data-action="add-category-mount">Mocowanie typowe</button>
-  <small>Dwie niezależne blaszki Ø10 pod płytą; pionowy profil 40×40. Wszystko można później zmienić.</small>
+  <small>Dwie blaszki z otworami Ø10 i profil 40×40. Każdy element można edytować.</small>
  </div>
 </div>
 <div class="sv-toolbar">${Object.entries(kinds).filter(([k])=>ref.showAdvanced||(['post','plate','under','wall','support','note'].includes(k)||(['beam','brace','step','hinge','panel'].includes(k)&&['stairs','gate','frame','platform'].includes(d.productType)))).map(([k,v])=>`<button type="button" data-add="${k}">${icon[k]} ${v}</button>`).join('')}<button type="button" data-action="select-assembly" title="Zaznacz wszystkie elementy tej grupy">◎ Zaznacz komplet</button><button type="button" data-action="make-plate-pair" title="Wstaw blaszki po obu stronach profilu">⇔ Para blaszek L/P</button><button type="button" data-action="tools-more" class="sv-moretools">${ref.showAdvanced?'Mniej narzędzi':'＋ Więcej narzędzi'}</button></div><div class="sv-cadbar"><button type="button" data-action="show-points" aria-pressed="${ref.showPoints}">Punkty odniesienia: ${ref.showPoints?'ON':'OFF'}</button><button type="button" data-action="snap-points" aria-pressed="${ref.snapToPoints}">Przyciągaj do punktów: ${ref.snapToPoints?'ON':'OFF'}</button><label>Wstaw w punkcie <select data-helper-kind><option value="under" ${ref.helperKind==='under'?'selected':''}>Wspornik od spodu</option><option value="wall" ${ref.helperKind==='wall'?'selected':''}>Mocowanie do ściany</option><option value="plate" ${ref.helperKind==='plate'?'selected':''}>Blaszka</option><option value="support" ${ref.helperKind==='support'?'selected':''}>Podpora</option><option value="post" ${ref.helperKind==='post'?'selected':''}>Słupek</option></select></label><span>R — obrót o 15° · Shift+R — −15° · kliknij punkt, by dodać element</span></div><div class="sv-bulk"><span>${selectedIds().length} zaznaczone · Shift+klik: wybierz kilka</span><button type="button" data-action="duplicate">Duplikuj</button><button type="button" data-action="copy">Kopiuj</button><button type="button" data-action="paste">Wklej</button><label>Powtórzenia <input data-repeat-count type="number" min="1" max="30" value="3"></label><label>Co (mm) <input data-repeat-step type="number" min="-30000" max="30000" value="500"></label><button type="button" data-action="repeat">Powiel co X</button><button type="button" data-action="align-z">Wyrównaj wysokość</button><button type="button" data-action="space-x">Rozłóż równo</button></div>
 <div class="sv-grid"><aside class="sv-sidebar" aria-label="Parametry rysunku">
 ${quickGeometry(d)}
-<section class="sv-section"><h3>01 · Geometria i profile</h3><div class="sv-fields">${field('name','Nazwa projektu',d.name)}${field('quantity','Liczba sztuk',d.quantity,'number',1)}${field('heightMm','Wysokość (mm)',d.heightMm,'number')}${field('lowerExtensionMm','Opad podpory (mm)',d.lowerExtensionMm,'number')}${field('topRail','Profil górny',d.topRail)}${field('bottomRail','Profil dolny',d.bottomRail)}${field('postProfile','Profil słupka',d.postProfile)}${field('postIntervalMm','Limit rozstawu — informacyjny',d.postIntervalMm,'number')}${d.panelType==='Brak'?'':field('panelThicknessMm','Grubość wypełnienia (mm)',d.panelThicknessMm,'number')}${field('snapMm','Siatka / snap (mm)',d.snapMm,'number')}${field('leftRaiseMm','Lewy koniec + (mm)',d.leftRaiseMm,'number')}</div></section>
+<section class="sv-section"><h3>Dane i profile</h3><div class="sv-fields">${field('name','Nazwa projektu',d.name)}${field('quantity','Liczba sztuk',d.quantity,'number',1)}${field('heightMm','Wysokość (mm)',d.heightMm,'number')}${field('lowerExtensionMm','Opad podpory (mm)',d.lowerExtensionMm,'number')}${field('topRail','Profil górny',d.topRail)}${field('bottomRail','Profil dolny',d.bottomRail)}${field('postProfile','Profil słupka',d.postProfile)}${field('postIntervalMm','Limit rozstawu — informacyjny',d.postIntervalMm,'number')}${d.panelType==='Brak'?'':field('panelThicknessMm','Grubość wypełnienia (mm)',d.panelThicknessMm,'number')}${field('snapMm','Siatka / snap (mm)',d.snapMm,'number')}${field('leftRaiseMm','Lewy koniec + (mm)',d.leftRaiseMm,'number')}</div></section>
 <section class="sv-section sv-extrarails"><div class="sv-side-line"><h3>Profile dodatkowe · 2D = 3D</h3><button type="button" data-action="add-extra-profile">＋ Profil nad pochwytem</button></div><p class="sv-hint">Odstęp to światło między istniejącym pochwytem a spodem nowego profilu. Odsunięcie boczne jest widoczne w 3D i rzucie.</p>${d.extraProfiles.map((p,i)=>`<div class="sv-extra-row"><label>Opis <input data-rail="${i}" data-rail-prop="label" value="${C.esc(p.label)}"></label><label>Przekrój <input data-rail="${i}" data-rail-prop="profile" value="${C.esc(p.profile)}"></label><label>Odstęp pionowy [mm] <input data-rail="${i}" data-rail-prop="gapMm" type="number" value="${p.gapMm}"></label><label>Odsunięcie boczne [mm] <input data-rail="${i}" data-rail-prop="sideMm" type="number" value="${p.sideMm}"></label><label>Początek [mm] <input data-rail="${i}" data-rail-prop="fromMm" type="number" value="${p.fromMm}"></label><label>Koniec [mm] <input data-rail="${i}" data-rail-prop="toMm" type="number" value="${p.toMm}"></label><button type="button" data-rail-remove="${i}" aria-label="Usuń profil">×</button></div>`).join('')}<p class="sv-hint">${d.extraProfiles.length} profili · ${sm.extraRailM.toFixed(2)} mb na sztukę · automatycznie w BOM, DXF, PDF i widoku 3D.</p></section>
-<section class="sv-section"><div class="sv-side-line"><h3>02 · Odcinki (rzut)</h3><button type="button" data-action="add-segment">＋ odcinek</button></div><div class="sv-segments">${d.segments.map((s,i)=>`<div class="sv-seg"><input aria-label="Nazwa odcinka" data-seg="${i}" data-prop="name" value="${C.esc(s.name)}"><input aria-label="Długość mm" type="number" data-seg="${i}" data-prop="lengthMm" value="${s.lengthMm}"><input aria-label="Kąt stopnie" type="number" data-seg="${i}" data-prop="angleDeg" value="${s.angleDeg}"><button type="button" data-del-seg="${i}" aria-label="Usuń odcinek">×</button></div>`).join('')}</div><p class="sv-hint">Długości i kąty można zmieniać osobno dla każdego ramienia U/L.</p></section>
-<section class="sv-section"><h3>03 · Elementy (${d.objects.length})</h3><div class="sv-object-list">${list()}</div></section>
-${o?`<section class="sv-section"><div class="sv-side-line"><h3>04 · Wybrany: ${kinds[o.kind]}</h3><div class="sv-side-line"><button type="button" data-action="rotate-ccw" title="Obróć -15°">↶ −15°</button><button type="button" data-action="rotate-cw" title="Obróć +15°">↷ +15°</button>${mountKind(o)?'<button type="button" class="sv-detail-open" data-action="edit-detail">▣ Otwórz detal blaszki</button>':''}<button type="button" data-action="duplicate">Duplikuj</button><button class="sv-btn-danger" data-action="delete">Usuń</button></div></div><div class="sv-fields">${field('label','Opis',o.label)}${field('xMm','Od początku X (mm)',o.xMm,'number')}${field('zMm','Wysokość Z (mm)',o.zMm,'number')}${o.kind==='post'||o.kind==='note'?'':`<label><span>Rodzaj mocowania</span><select data-edit="kind">${Object.entries(kinds).filter(([k])=>k!=='post'&&k!=='note').map(([k,v])=>[k,v]).map(([k,n])=>`<option value="${k}" ${o.kind===k?'selected':''}>${n}</option>`).join('')}</select></label>${faceSelect(o.face||'front',o.kind)}${field('plateWidthMm','Szerokość blachy (mm)',o.plateWidthMm,'number')}${field('plateHeightMm','Wysokość blachy (mm)',o.plateHeightMm,'number')}${field('holeDiaMm','Średnica otworów Ø(mm)',o.holeDiaMm,'number')}${field('holeCount','Liczba otworów',o.holeCount,'number',1)}${holePatternSelect(o.holePattern)}${field('holeEdgeMm','Margines otworów (mm)',o.holeEdgeMm,'number')}${field('rotationDeg','Obrót blachy (°)',o.rotationDeg,'number',1)}${field('yawDeg','Kierunek wspornika w rzucie (°)',o.yawDeg,'number',1)}${field('projectionMm','Wysięg (mm)',o.projectionMm,'number')}${field('dropMm','Opad (mm)',o.dropMm,'number')}${['beam','brace','step','panel'].includes(o.kind)?`${field('spanMm','Długość w poziomie (mm)',o.spanMm,'number')}${field('riseMm','Różnica wysokości (mm)',o.riseMm,'number')}${field('profile','Profil elementu',o.profile)}`:''}`}</div><p class="sv-hint">Przeciągaj swobodnie elementy, duplikuj słupki i mocowania oraz ustawiaj mocowania pod balustradą albo do ściany.</p></section>`:'<section class="sv-section"><h3>04 · Edycja</h3><p class="sv-hint">Zaznacz słupek lub mocowanie w rysunku albo na liście.</p></section>'}
+<section class="sv-section"><div class="sv-side-line"><h3>Odcinki i kąty</h3><button type="button" data-action="add-segment">＋ odcinek</button></div><div class="sv-segments">${d.segments.map((s,i)=>`<div class="sv-seg"><input aria-label="Nazwa odcinka" data-seg="${i}" data-prop="name" value="${C.esc(s.name)}"><input aria-label="Długość mm" type="number" data-seg="${i}" data-prop="lengthMm" value="${s.lengthMm}"><input aria-label="Kąt stopnie" type="number" data-seg="${i}" data-prop="angleDeg" value="${s.angleDeg}"><button type="button" data-del-seg="${i}" aria-label="Usuń odcinek">×</button></div>`).join('')}</div><p class="sv-hint">Długości i kąty można zmieniać osobno dla każdego ramienia U/L.</p></section>
+<section class="sv-section"><h3>Lista elementów (${d.objects.length})</h3><div class="sv-object-list">${list()}</div></section>
+${o?`<section class="sv-section"><div class="sv-side-line"><h3>Wybrany element · ${kinds[o.kind]}</h3><div class="sv-side-line"><button type="button" data-action="rotate-ccw" title="Obróć -15°">↶ −15°</button><button type="button" data-action="rotate-cw" title="Obróć +15°">↷ +15°</button>${mountKind(o)?'<button type="button" class="sv-detail-open" data-action="edit-detail">▣ Otwórz detal blaszki</button>':''}<button type="button" data-action="duplicate">Duplikuj</button><button class="sv-btn-danger" data-action="delete">Usuń</button></div></div><div class="sv-fields">${field('label','Opis',o.label)}${field('xMm','Od początku X (mm)',o.xMm,'number')}${field('zMm','Wysokość Z (mm)',o.zMm,'number')}${o.kind==='post'||o.kind==='note'?'':`<label><span>Rodzaj mocowania</span><select data-edit="kind">${Object.entries(kinds).filter(([k])=>k!=='post'&&k!=='note').map(([k,v])=>[k,v]).map(([k,n])=>`<option value="${k}" ${o.kind===k?'selected':''}>${n}</option>`).join('')}</select></label>${faceSelect(o.face||'front',o.kind)}${field('plateWidthMm','Szerokość blachy (mm)',o.plateWidthMm,'number')}${field('plateHeightMm','Wysokość blachy (mm)',o.plateHeightMm,'number')}${field('holeDiaMm','Średnica otworów Ø(mm)',o.holeDiaMm,'number')}${field('holeCount','Liczba otworów',o.holeCount,'number',1)}${holePatternSelect(o.holePattern)}${field('holeEdgeMm','Margines otworów (mm)',o.holeEdgeMm,'number')}${field('rotationDeg','Obrót blachy (°)',o.rotationDeg,'number',1)}${field('yawDeg','Kierunek wspornika w rzucie (°)',o.yawDeg,'number',1)}${field('projectionMm','Wysięg (mm)',o.projectionMm,'number')}${field('dropMm','Opad (mm)',o.dropMm,'number')}${['beam','brace','step','panel'].includes(o.kind)?`${field('spanMm','Długość w poziomie (mm)',o.spanMm,'number')}${field('riseMm','Różnica wysokości (mm)',o.riseMm,'number')}${field('profile','Profil elementu',o.profile)}`:''}`}</div><p class="sv-hint">Przeciągaj swobodnie elementy, duplikuj słupki i mocowania oraz ustawiaj mocowania pod balustradą albo do ściany.</p></section>`:'<section class="sv-section"><h3>Właściwości</h3><p class="sv-hint">Zaznacz słupek lub mocowanie w rysunku albo na liście.</p></section>'}
 <section class="sv-section"><h3>Uwagi techniczne</h3><textarea data-notes rows="3">${C.esc(d.notes.join('\n'))}</textarea><p class="sv-note">Wymagania inżynierskie, nośność, kotwy i spoiny nie są zatwierdzane automatycznie.</p></section>
-</aside><main class="sv-work"><div class="sv-view-tabs">${[['front','Elewacja'],['plan','Rzut z góry'],['detail','Detal mocowania'],['bom','Zestawienie']].map(([v,t])=>`<button type="button" data-view="${v}" class="${ref.view===v?'active':''}">${t}</button>`).join('')}<span class="sv-note">Shift+klik — kilka · Ctrl+D — duplikuj · strzałki — przesuń · siatka ${d.snapMm} mm</span></div><div class="sv5-dual">${pane(ref.view,{front:'Elewacja · edycja',plan:'Rzut z góry',detail:'Detal wybranego mocowania',bom:'Zestawienie elementów'}[ref.view],true)}<section class="sv-preview3d ${ref.expanded3d?'sv-maximized':''}"><div class="sv-panehead"><b>Model 3D · wspólne dane</b><div class="sv-paneactions"><button type="button" data-3d="reset">Izometria</button><button type="button" data-3d="front">Przód</button><button type="button" data-3d="top">Góra</button><button type="button" data-3d="maximize">${ref.expanded3d?'✕ Zamknij':'⛶ Powiększ'}</button></div></div><canvas data-sv-3d aria-label="Podgląd przestrzenny tego samego szkicu"></canvas></section></div><div class="sv-quickviews">${[['front','Elewacja'],['plan','Rzut z góry'],['detail','Detal']].filter(([v])=>v!==ref.view).map(([v,title])=>`<article class="sv-mini"><div class="sv-minihead"><strong>${title}</strong><button type="button" data-view="${v}">Otwórz ⤢</button></div><div class="sv-minipaper">${drawingSvg(d,ref.selected,v,[...ref.selection])}</div></article>`).join('')}</div><div class="sv-statrow"><div class="sv-stat"><b>${(sm.lengthMm/1000).toFixed(2)} m</b><small>Łączna długość</small></div><div class="sv-stat"><b>${sm.posts}</b><small>Słupki</small></div><div class="sv-stat"><b>${sm.plates+sm.under}</b><small>Mocowania</small></div><div class="sv-stat"><b>${sm.panelM2.toFixed(2)} m²</b><small>Powierzchnia orientacyjna / szt.</small></div><div class="sv-stat"><b>${sm.massKgEstimate.toFixed(0)} kg</b><small>Szacunek masy modelu / szt.</small></div></div><div class="sv-status"><b>Kontrola geometrii (${issues.length} wskazówek)</b><ul>${issues.length?issues.slice(0,8).map(x=>`<li>${C.esc(x.message)}</li>`).join(''):'<li>Brak wykrytych problemów w prostej kontroli geometrii.</li>'}</ul></div></main></div><div class="sv-footer">SteelVision Detailer 7.0 · Wymiarowanie orientacyjne. SVG/DXF nie zastępują projektu wykonawczego; przed produkcją wymagane pomiar, zatwierdzenie i obliczenia dla właściwego podłoża oraz mocowań.</div><input data-file type="file" accept=".json,application/json" hidden>`;if(ref.detailOpen){const mount=ref.model.objects.find(x=>x.id===ref.selected);if(mountKind(mount)){wrap.insertAdjacentHTML('beforeend',mountDetailHTML(ref.model,mount));const modal=wrap.querySelector('.sv-detail-shell');if(modal)modal.scrollTop=ref.detailScroll;}else ref.detailOpen=false;}decoratePanels();updateQuick();const sidebar=wrap.querySelector('.sv-sidebar');if(sidebar)sidebar.scrollTop=lastScroll;host.scrollTop=outerScroll;drawPreview3D();}
+</aside><main class="sv-work"><div class="sv-view-tabs">${[['front','Elewacja'],['plan','Rzut z góry'],['detail','Detal mocowania'],['bom','Zestawienie']].map(([v,t])=>`<button type="button" data-view="${v}" class="${ref.view===v?'active':''}">${t}</button>`).join('')}<span class="sv-note">Shift+klik — kilka · Ctrl+D — duplikuj · strzałki — przesuń · siatka ${d.snapMm} mm</span></div><div class="sv5-dual">${pane(ref.view,{front:'Elewacja · edycja',plan:'Rzut z góry',detail:'Detal wybranego mocowania',bom:'Zestawienie elementów'}[ref.view],true)}<section class="sv-preview3d ${ref.expanded3d?'sv-maximized':''}"><div class="sv-panehead"><b>Model 3D · wspólne dane</b><div class="sv-paneactions"><button type="button" data-3d="reset">Izometria</button><button type="button" data-3d="front">Przód</button><button type="button" data-3d="top">Góra</button><button type="button" data-3d="maximize">${ref.expanded3d?'✕ Zamknij':'⛶ Powiększ'}</button></div></div><canvas data-sv-3d aria-label="Podgląd przestrzenny tego samego szkicu"></canvas></section></div><div class="sv-quickviews">${[['front','Elewacja'],['plan','Rzut z góry'],['detail','Detal']].filter(([v])=>v!==ref.view).map(([v,title])=>`<article class="sv-mini"><div class="sv-minihead"><strong>${title}</strong><button type="button" data-view="${v}">Otwórz ⤢</button></div><div class="sv-minipaper">${drawingSvg(d,ref.selected,v,[...ref.selection])}</div></article>`).join('')}</div><div class="sv-statrow"><div class="sv-stat"><b>${(sm.lengthMm/1000).toFixed(2)} m</b><small>Łączna długość</small></div><div class="sv-stat"><b>${sm.posts}</b><small>Słupki</small></div><div class="sv-stat"><b>${sm.plates+sm.under}</b><small>Mocowania</small></div><div class="sv-stat"><b>${sm.panelM2.toFixed(2)} m²</b><small>Powierzchnia orientacyjna / szt.</small></div><div class="sv-stat"><b>${sm.massKgEstimate.toFixed(0)} kg</b><small>Szacunek masy modelu / szt.</small></div></div><div class="sv-status"><b>Kontrola geometrii (${issues.length} wskazówek)</b><ul>${issues.length?issues.slice(0,8).map(x=>`<li>${C.esc(x.message)}</li>`).join(''):'<li>Brak wykrytych problemów w prostej kontroli geometrii.</li>'}</ul></div></main></div><div class="sv-footer">SteelVision 10 · Rysunek koncepcyjny. Przed produkcją wymagane są pomiar, obliczenia i weryfikacja mocowań przez projektanta.</div><input data-file type="file" accept=".json,application/json" hidden>`;if(ref.detailOpen){const mount=ref.model.objects.find(x=>x.id===ref.selected);if(mountKind(mount)){wrap.insertAdjacentHTML('beforeend',mountDetailHTML(ref.model,mount));const modal=wrap.querySelector('.sv-detail-shell');if(modal)modal.scrollTop=ref.detailScroll;}else ref.detailOpen=false;}decoratePanels();organizeStudio(d,o,issues);updateQuick();const sidebar=wrap.querySelector('.sv-sidebar');if(sidebar)sidebar.scrollTop=switching?0:lastScroll;host.scrollTop=switching?0:outerScroll;drawPreview3D();}
 function selectedAction(action){
-if(['quick-flight','quick-posts','quick-return'].includes(action)){
- const v=quickInput();
- try{
-  if(action==='quick-return'&&!v.returnMm)throw Error('Wpisz długość nowego skrzydła.');
-  const result=action==='quick-flight'?C.rebuildStairs(ref.model,v):C.arrangePosts(ref.model,{...v,returnMm:action==='quick-return'?v.returnMm:0});
-  editModel(()=>{ref.model=result});
- }catch(e){const out=wrap.querySelector('[data-quick-summary]');if(out)out.textContent=e.message}
- return;
+if(['undo','redo'].includes(action))placing='';
+if(action.startsWith('tool-')){openTool(action.slice(5));return}
+if(action==='apply-draft'){if(applyPending())openTool('view');return}
+if(action==='place-start'){
+ if(!applyPending())return;
+ placing=insertKind;ref.view='front';ref.zoom=100;ref.expanded=false;tool='view';render();host.scrollTop=0;wrap.focus({preventScroll:true});return;
 }
+
+if(action==='quick-cancel'){clearDraft();render();return}
+if(action==='quick-total'||action==='quick-step'){switchQuickMode(action==='quick-total');return}
+if(action.startsWith('count-')){draft.steps=action.slice(6);quickField('steps').value=draft.steps;updateQuick();return}
+if(action.startsWith('layout-')){
+ if(hasWing()){quickError('Dodaj nowe skrzydło lub odrzuć zmiany przed wyborem układu.',true);return}
+ const layout=action.slice(7);
+ if(layout==='keep'){delete draft.layout;delete draft.leftMm;delete draft.rightMm}
+ else draft.layout=layout;
+ render();return;
+}
+if(['quick-flight','quick-posts','quick-return'].includes(action)){applyPending(action);return}
+if(['print','download-pack','export-svg','export-json','export-dxf'].includes(action)&&!applyPending())return;
+if(['undo','redo'].includes(action)&&dirty()){clearDraft();render();return}
 let o=ref.model.objects.find(x=>x.id===ref.selected);if(action==='remove-infill'){editModel(()=>{ref.model=C.setInfill(ref.model,'Brak');ref.selection=new Set([...ref.selection].filter(id=>ref.model.objects.some(o=>o.id===id)));ref.selected=ref.model.objects.some(x=>x.id===ref.selected)?ref.selected:'';});return;}if(action==='add-underside-bracket'){editModel(()=>{const x=Number(ref.model.objects.find(o=>o.id===ref.selected)?.xMm);const r=C.insertUndersideBracket(ref.model,Number.isFinite(x)?x:C.length(ref.model)/2);ref.model=r.drawing;ref.selected=r.ids[0]||'';ref.selection=new Set(r.ids);});return;}if(action==='select-assembly'){if(!o?.assemblyId)return;ref.selection=new Set(ref.model.objects.filter(x=>x.assemblyId===o.assemblyId).map(x=>x.id));ref.selected=o.id;render();return;}if(action==='edit-detail'){if(mountKind(o)){ref.detailOpen=true;render();}return;}if(action==='close-detail'){ref.detailOpen=false;ref.detailDrag=null;render();return;}if(action==='add-category-mount'){editModel(()=>{const r=C.insertMountPreset(ref.model,'',ref.model.objects.find(x=>x.id===ref.selected)?.xMm,C.normalize(ref.model).heightMm/2);ref.model=r.drawing;ref.selected=r.ids[0]||'';ref.selection=new Set(r.ids);});if(mountKind(ref.model.objects.find(x=>x.id===ref.selected)))ref.detailOpen=true;render();return;}if(action==='make-plate-pair'){const id=o?.id||'';editModel(()=>{const r=C.makeBilateralPlates(ref.model,id);ref.model=r.drawing;ref.selected=r.ids[0]||'';ref.selection=new Set(r.ids);});ref.detailOpen=true;render();return;}if(action==='tools-more'){ref.showAdvanced=!ref.showAdvanced;render();return;}
 if(action==='show-points'){ref.showPoints=!ref.showPoints;render();return;}
 if(['manual-holes','auto-holes','add-detail-hole','remove-detail-hole'].includes(action)&&mountKind(o)){editModel(d=>{const a=d.objects.find(x=>x.id===ref.selected);if(!a)return;const holes=C.detailDims(a).holes.map(p=>({...p}));if(action==='manual-holes')a.holePoints=holes;else if(action==='auto-holes'){a.holePoints=[];a.holePattern='auto';}else if(action==='add-detail-hole'){a.holePoints=[...holes,{x:Math.round(a.plateWidthMm/2),y:Math.round(a.plateHeightMm/2)}].slice(0,16);a.holeCount=a.holePoints.length;}else if(action==='remove-detail-hole'){const i=Number(wrap.querySelector('.sv-detail-modal [data-hole-selected]')?.dataset.holeSelected||-1);if(i>=0){a.holePoints=holes.filter((_,j)=>j!==i);a.holeCount=a.holePoints.length;}}});return;}
 if(action==='snap-points'){ref.snapToPoints=!ref.snapToPoints;render();return;}
 if(['rotate-cw','rotate-ccw'].includes(action)){const ids=selectedIds();if(!ids.length)return;editModel(d=>{for(const o of d.objects.filter(x=>ids.includes(x.id)))o.rotationDeg=(((Number(o.rotationDeg)||0)+(action==='rotate-cw'?15:-15)+180)%360+360)%360-180;});return;}
 if(action==='download-pack'){file((ref.model.name||'steelvision')+'_rysunki_A3.html',fabricationHTML(ref.model),'text/html;charset=utf-8');return;}if(action==='undo'){if(!ref.hist.length)return;ref.future.push(JSON.stringify(ref.model));ref.model=C.normalize(JSON.parse(ref.hist.pop()));change();return;}if(action==='redo'){if(!ref.future.length)return;ref.hist.push(JSON.stringify(ref.model));ref.model=C.normalize(JSON.parse(ref.future.pop()));change();return;}
-if(action==='copy'){ref.clipboard=ref.model.objects.filter(o=>selectedIds().includes(o.id)).map(o=>JSON.parse(JSON.stringify(o)));return;}
+if(action==='copy'){ref.clipboard=ref.model.objects.filter(o=>selectedIds().includes(o.id)).map(o=>JSON.parse(JSON.stringify(o)));render();return;}
 if(action==='paste'){if(!ref.clipboard.length)return;editModel(d=>{const ids=[],taken=new Set(d.objects.map(o=>o.id));for(const original of ref.clipboard){if(d.objects.length>=400)break;let id=uuid();while(taken.has(id))id=uuid();taken.add(id);const o={...original,id,label:(original.label||kinds[original.kind]||'Element')+' (wklejony)',xMm:Math.min(C.length(d),Number(original.xMm)+Math.max(50,Number(d.snapMm)||10)),zMm:Number(original.zMm)};d.objects.push(o);ids.push(id);}ref.selection=new Set(ids);ref.selected=ids.at(-1)||'';});return;}
 if(action==='repeat'){const ids=selectedIds();if(!ids.length)return;const count=Number(wrap.querySelector('[data-repeat-count]')?.value)||3,step=Number(wrap.querySelector('[data-repeat-step]')?.value)||500;editModel(()=>{const r=C.repeatObjects(ref.model,ids,count,step);ref.model=r.drawing;ref.selection=new Set(r.ids);ref.selected=r.ids.at(-1)||'';});return;}
 if(action==='align-z'){const ids=selectedIds();if(!ids.length)return;const o=ref.model.objects.find(o=>o.id===ids[0]);editModel(()=>{ref.model=C.transformObjects(ref.model,ids,{alignZ:o.zMm});});return;}
@@ -266,15 +484,16 @@ if(action==='import-json'){wrap.querySelector('[data-file]')?.click();return;}
 const name=(ref.model.name||'balustrada').replace(/[^\p{L}\p{N}_-]+/gu,'_').slice(0,45)||'SteelVision';if(action==='export-json'){file(name+'.steelvision.json',JSON.stringify(ref.model,null,2),'application/json');return;}if(action==='export-svg'){file(name+'.svg',drawingSvg(ref.model,ref.selected,'sheet'),'image/svg+xml;charset=utf-8');return;}if(action==='export-dxf'){file(name+'.dxf',C.toDXF(ref.model),'application/dxf;charset=utf-8');return;}
 if(action==='print'){const w=window.open('','_blank');if(!w){file((ref.model.name||'steelvision')+'_rysunki_A3.html',fabricationHTML(ref.model),'text/html;charset=utf-8');alert('Przeglądarka zablokowała okno wydruku. Zapisano zestaw HTML do otwarcia i wydruku A3.');return;}w.document.open();w.document.write(fabricationHTML(ref.model));w.document.close();w.focus();return;}}
 
-wrap.addEventListener('click',ev=>{ev.stopPropagation();if(ref.ignoreClick){ref.ignoreClick=false;return;}let t=ev.target.closest('[data-action],[data-pick],[data-add],[data-view],[data-zoom],[data-maximize],[data-del-seg],[data-rail-remove],[data-3d],[data-object-id],[data-helper],[data-detail-hole-remove]');if(!t)return;if(t.hasAttribute('data-helper')){const x=Number(t.dataset.helperX),z=Number(t.dataset.helperZ),kind=ref.helperKind;if(!Number.isFinite(x)||!Number.isFinite(z))return;editModel(d=>{const obj={id:uuid(),kind,label:kinds[kind]+' · punkt '+(d.objects.length+1),xMm:x,zMm:z,face:kind==='under'?'underside':kind==='wall'?'left':'front',plateWidthMm:kind==='wall'?100:120,plateHeightMm:kind==='wall'?100:25,holeDiaMm:10,holeCount:kind==='plate'?1:kind==='wall'?4:2,rotationDeg:0,yawDeg:0,holePattern:'auto',holeEdgeMm:10,projectionMm:440,dropMm:170};d.objects.push(obj);ref.selected=obj.id;ref.selection=new Set([obj.id]);});return;}
-if(t.dataset.action){if(t.dataset.action==='remove-detail-hole'){const index=Number(t.dataset.hole);const mount=ref.model.objects.find(x=>x.id===ref.selected);if(mountKind(mount)){editModel(d=>{const a=d.objects.find(x=>x.id===ref.selected);const holes=C.detailDims(a).holes.filter((_,i)=>i!==index);a.holePoints=holes;a.holeCount=holes.length;});}return;}selectedAction(t.dataset.action);return}if(t.hasAttribute('data-rail-remove')){let idx=Number(t.dataset.railRemove);editModel(d=>d.extraProfiles.splice(idx,1));return;}if(t.hasAttribute('data-3d')){const a=t.dataset['3d'];if(a==='maximize')ref.expanded3d=!ref.expanded3d;else if(a==='front')ref.cam={yaw:0,pitch:0,zoom:1};else if(a==='top')ref.cam={yaw:0,pitch:Math.PI/2,zoom:1};else ref.cam={yaw:.7,pitch:.53,zoom:1};render();return;}if(t.hasAttribute('data-zoom')){ref.zoom=t.dataset.zoom==='fit'?100:Math.max(75,Math.min(260,ref.zoom+(t.dataset.zoom==='in'?25:-25)));render();return;}if(t.hasAttribute('data-maximize')){ref.view=t.dataset.maximize;ref.expanded=!ref.expanded;render();return;}if(t.dataset.view){ref.view=t.dataset.view;ref.zoom=100;ref.expanded=false;render();return}if(t.dataset.pick||t.dataset.objectId){pick(t.dataset.pick||t.dataset.objectId,ev.shiftKey||ev.ctrlKey||ev.metaKey);render();return}if(t.dataset.delSeg){let idx=Number(t.dataset.delSeg);if(ref.model.segments.length<=1)return;editModel(d=>d.segments.splice(idx,1));return;}if(t.dataset.add){let kind=t.dataset.add,sm=C.summary(ref.model);editModel(d=>{let o={id:uuid(),kind,label:kinds[kind]+' '+(d.objects.length+1),xMm:Math.round(sm.lengthMm/2),zMm:kind==='post'?0:kind==='under'?0:Math.round(d.heightMm/2),plateWidthMm:kind==='plate'?60:kind==='wall'?100:120,plateHeightMm:kind==='wall'?100:25,holeDiaMm:10,holeCount:kind==='plate'?1:kind==='wall'?4:2,projectionMm:440,dropMm:170,spanMm:750,riseMm:kind==='brace'?650:kind==='panel'?400:0,profile:d.postProfile,face:kind==='under'?'underside':kind==='wall'?'left':'front'};d.objects.push(o);ref.selected=o.id;ref.selection=new Set([o.id]);});return;}});
-wrap.addEventListener('input',ev=>{ev.stopPropagation();if(ev.target.matches('[data-quick]'))updateQuick()});wrap.addEventListener('change',ev=>{ev.stopPropagation();const t=ev.target;if(t.matches('[data-infill-choice]')){editModel(()=>{ref.model=C.setInfill(ref.model,t.value);if(ref.model.panelType==='Brak'){ref.selected=ref.model.objects.some(o=>o.id===ref.selected)?ref.selected:'';ref.selection=new Set([...ref.selection].filter(id=>ref.model.objects.some(o=>o.id===id)));}});return;}if(t.matches('[data-helper-kind]')){ref.helperKind=t.value;return;}if(t.matches('[data-file]')){const f=t.files?.[0];if(!f)return;if(f.size>1_000_000){alert('Zbyt duży plik (maks. 1 MB).');return}f.text().then(txt=>{let raw=JSON.parse(txt);if(raw.app!=='steelvision-detailer'||raw.schema!==3)throw Error('Nieprawidłowy projekt');editModel(()=>{ref.model=C.normalize(raw);ref.selected='';});}).catch(e=>alert('Błąd importu: '+e.message));return;}if(t.matches('[data-notes]')){editModel(d=>{d.notes=t.value.split('\n').slice(0,80)});return;}if(t.matches('[data-seg]')){const idx=Number(t.dataset.seg),k=t.dataset.prop;editModel(d=>{if(d.segments[idx])d.segments[idx][k]=k==='name'?t.value:Number(t.value)});return;}if(t.matches('[data-rail]')){const idx=Number(t.dataset.rail),k=t.dataset.railProp;editModel(d=>{if(d.extraProfiles[idx])d.extraProfiles[idx][k]=['label','profile'].includes(k)?t.value:Number(t.value)});return;}if(t.matches('[data-detail-hole]')){const ix=Number(t.dataset.detailHole),axis=t.dataset.axis;editModel(d=>{const o=d.objects.find(x=>x.id===ref.selected);if(!mountKind(o))return;const holes=C.detailDims(o).holes.map(p=>({...p}));if(holes[ix])holes[ix][axis]=Number(t.value);o.holePoints=holes;o.holeCount=holes.length;});return;}if(t.matches('[data-detail-prop]')){const key=t.dataset.detailProp;editModel(d=>{const o=d.objects.find(x=>x.id===ref.selected);if(!mountKind(o))return;o[key]=['face','holePattern','mountTo'].includes(key)?t.value:Number(t.value);if(key==='holePattern')o.holePoints=[];});return;}if(t.matches('[data-edit]')){let key=t.dataset.edit,old=ref.model.objects.find(x=>x.id===ref.selected),which=old&&['label','xMm','zMm','plateWidthMm','plateHeightMm','holeDiaMm','holeCount','projectionMm','dropMm','spanMm','riseMm','profile','face','kind','rotationDeg','yawDeg','holePattern','holeEdgeMm','plateThicknessMm','sideOffsetMm','mountTo'].includes(key);editModel(d=>{let v=['name','label','topRail','bottomRail','postProfile','panelType','profile','face','kind','holePattern','mountTo'].includes(key)?t.value:Number(t.value);if(which){const o=d.objects.find(x=>x.id===ref.selected);if(o){o[key]=v;if(key==='holeCount'||key==='holePattern')o.holePoints=[];if(key==='kind'){if(v==='under')o.face='underside';else if(v==='wall')o.face='left';else if(o.face==='underside')o.face='front';}}}else d[key]=v;});}});
+wrap.addEventListener('click',ev=>{ev.stopPropagation();if(ref.ignoreClick){ref.ignoreClick=false;return;}if(placeOnDrawing(ev))return;let t=ev.target.closest('[data-action],[data-pick],[data-add],[data-view],[data-zoom],[data-maximize],[data-del-seg],[data-rail-remove],[data-3d],[data-object-id],[data-helper],[data-detail-hole-remove]');if(!t)return;if(t.hasAttribute('data-helper')){const x=Number(t.dataset.helperX),z=Number(t.dataset.helperZ),kind=ref.helperKind;if(!Number.isFinite(x)||!Number.isFinite(z))return;editModel(d=>{const obj={id:uuid(),kind,label:kinds[kind]+' · punkt '+(d.objects.length+1),xMm:x,zMm:z,face:kind==='under'?'underside':kind==='wall'?'left':'front',plateWidthMm:kind==='wall'?100:120,plateHeightMm:kind==='wall'?100:25,holeDiaMm:10,holeCount:kind==='plate'?1:kind==='wall'?4:2,rotationDeg:0,yawDeg:0,holePattern:'auto',holeEdgeMm:10,projectionMm:440,dropMm:170};d.objects.push(obj);ref.selected=obj.id;ref.selection=new Set([obj.id]);});return;}
+if(t.dataset.action){if(t.dataset.action==='remove-detail-hole'){const index=Number(t.dataset.hole);const mount=ref.model.objects.find(x=>x.id===ref.selected);if(mountKind(mount)){editModel(d=>{const a=d.objects.find(x=>x.id===ref.selected);const holes=C.detailDims(a).holes.filter((_,i)=>i!==index);a.holePoints=holes;a.holeCount=holes.length;});}return;}selectedAction(t.dataset.action);return}if(t.hasAttribute('data-rail-remove')){let idx=Number(t.dataset.railRemove);editModel(d=>d.extraProfiles.splice(idx,1));return;}if(t.hasAttribute('data-3d')){const a=t.dataset['3d'];if(a==='maximize')ref.expanded3d=!ref.expanded3d;else if(a==='front')ref.cam={yaw:0,pitch:0,zoom:1};else if(a==='top')ref.cam={yaw:0,pitch:Math.PI/2,zoom:1};else ref.cam={yaw:.7,pitch:.53,zoom:1};render();return;}if(t.hasAttribute('data-zoom')){ref.zoom=t.dataset.zoom==='fit'?100:Math.max(75,Math.min(260,ref.zoom+(t.dataset.zoom==='in'?25:-25)));render();return;}if(t.hasAttribute('data-maximize')){ref.view=t.dataset.maximize;ref.expanded=!ref.expanded;render();return;}if(t.dataset.view){placing='';if(narrow())tool='view';ref.view=t.dataset.view;ref.zoom=100;ref.expanded=false;render();return}if(t.dataset.pick||t.dataset.objectId){if(!ref.expanded)tool='edit';ref.panelOpen.add('selection');pick(t.dataset.pick||t.dataset.objectId,ev.shiftKey||ev.ctrlKey||ev.metaKey);render();return}if(t.dataset.delSeg){let idx=Number(t.dataset.delSeg);if(ref.model.segments.length<=1)return;editModel(d=>d.segments.splice(idx,1));return;}if(t.dataset.add){insertAt(t.dataset.add,Math.round(C.length(ref.model)/2),Math.round(ref.model.heightMm/2));return;}});
+
+wrap.addEventListener('input',ev=>{ev.stopPropagation();if(ev.target.matches('[data-quick]'))editQuick(ev.target)});wrap.addEventListener('change',ev=>{ev.stopPropagation();const t=ev.target;if(t.matches('[data-place-kind]')){insertKind=t.value;return}if(t.matches('[data-quick]')){editQuick(t);return}if(t.matches('[data-infill-choice]')){editModel(()=>{ref.model=C.setInfill(ref.model,t.value);if(ref.model.panelType==='Brak'){ref.selected=ref.model.objects.some(o=>o.id===ref.selected)?ref.selected:'';ref.selection=new Set([...ref.selection].filter(id=>ref.model.objects.some(o=>o.id===id)));}});return;}if(t.matches('[data-helper-kind]')){ref.helperKind=t.value;return;}if(t.matches('[data-file]')){const f=t.files?.[0];if(!f)return;if(f.size>1_000_000){alert('Zbyt duży plik (maks. 1 MB).');return}f.text().then(txt=>{let raw=JSON.parse(txt);if(raw.app!=='steelvision-detailer'||raw.schema!==3)throw Error('Nieprawidłowy projekt');clearDraft();totals=false;editModel(()=>{ref.model=C.normalize(raw);ref.selected='';});}).catch(e=>alert('Błąd importu: '+e.message));return;}if(t.matches('[data-notes]')){editModel(d=>{d.notes=t.value.split('\n').slice(0,80)});return;}if(t.matches('[data-seg]')){const idx=Number(t.dataset.seg),k=t.dataset.prop;editModel(d=>{if(d.segments[idx])d.segments[idx][k]=k==='name'?t.value:Number(t.value)});return;}if(t.matches('[data-rail]')){const idx=Number(t.dataset.rail),k=t.dataset.railProp;editModel(d=>{if(d.extraProfiles[idx])d.extraProfiles[idx][k]=['label','profile'].includes(k)?t.value:Number(t.value)});return;}if(t.matches('[data-detail-hole]')){const ix=Number(t.dataset.detailHole),axis=t.dataset.axis;editModel(d=>{const o=d.objects.find(x=>x.id===ref.selected);if(!mountKind(o))return;const holes=C.detailDims(o).holes.map(p=>({...p}));if(holes[ix])holes[ix][axis]=Number(t.value);o.holePoints=holes;o.holeCount=holes.length;});return;}if(t.matches('[data-detail-prop]')){const key=t.dataset.detailProp;editModel(d=>{const o=d.objects.find(x=>x.id===ref.selected);if(!mountKind(o))return;o[key]=['face','holePattern','mountTo'].includes(key)?t.value:Number(t.value);if(key==='holePattern')o.holePoints=[];});return;}if(t.matches('[data-edit]')){let key=t.dataset.edit,old=ref.model.objects.find(x=>x.id===ref.selected),which=old&&['label','xMm','zMm','plateWidthMm','plateHeightMm','holeDiaMm','holeCount','projectionMm','dropMm','spanMm','riseMm','profile','face','kind','rotationDeg','yawDeg','holePattern','holeEdgeMm','plateThicknessMm','sideOffsetMm','mountTo'].includes(key);editModel(d=>{let v=['name','label','topRail','bottomRail','postProfile','panelType','profile','face','kind','holePattern','mountTo'].includes(key)?t.value:Number(t.value);if(which){const o=d.objects.find(x=>x.id===ref.selected);if(o){o[key]=v;if(key==='holeCount'||key==='holePattern')o.holePoints=[];if(key==='kind'){if(v==='under')o.face='underside';else if(v==='wall')o.face='left';else if(o.face==='underside')o.face='front';}}}else d[key]=v;});}});
 wrap.addEventListener('toggle',ev=>{const el=ev.target;if(!el.matches?.('.sv-panelcard'))return;el.open?ref.panelOpen.add(el.dataset.panel):ref.panelOpen.delete(el.dataset.panel);},true);
-const dragStart=ev=>{const hole=ev.target.closest('[data-hole-grip]');if(hole&&ref.detailOpen){const svg=hole.closest('svg');const mount=ref.model.objects.find(x=>x.id===ref.selected);if(!mount||!svg)return;const index=Number(hole.dataset.holeGrip),p=C.detailDims(mount).holes[index];if(!p)return;ref.detailDrag={svg,index,x:p.x,y:p.y};try{wrap.setPointerCapture(ev.pointerId)}catch(_e){}ev.preventDefault();return;}const handle=ev.target.closest('[data-rotate-object]');if(handle&&ref.view==='front'){
+const dragStart=ev=>{if(placing&&ev.target.closest('.sv-mainpanel svg'))return;const hole=ev.target.closest('[data-hole-grip]');if(hole&&ref.detailOpen){const svg=hole.closest('svg');const mount=ref.model.objects.find(x=>x.id===ref.selected);if(!mount||!svg)return;const index=Number(hole.dataset.holeGrip),p=C.detailDims(mount).holes[index];if(!p)return;ref.detailDrag={svg,index,x:p.x,y:p.y};try{wrap.setPointerCapture(ev.pointerId)}catch(_e){}ev.preventDefault();return;}const handle=ev.target.closest('[data-rotate-object]');if(handle&&ref.view==='front'){
  const id=handle.dataset.rotateObject,o=ref.model.objects.find(x=>x.id===id),svg=handle.closest('svg');
  if(!o||!svg)return;const bounds=svg.getBoundingClientRect(),vb=svg.viewBox.baseVal;
  const g=geom(ref.model),cx=g.sx(o.xMm),cy=g.sy(o.zMm),scaleX=bounds.width/vb.width,scaleY=bounds.height/vb.height;
- const centerX=bounds.left+(cx-vb.x)*scaleX,centerY=bounds.top+(cy-vb.y)*scaleY;
+ const m=svg.getScreenCTM();if(!m)return;const centerX=m.e+m.a*cx,centerY=m.f+m.d*cy;
  const angleFromPointer=(px,py)=>Math.atan2(px-centerX,centerY-py)*180/Math.PI;
  ref.selected=id;ref.selection=new Set([id]);ref.rotationDrag={id,start:o.rotationDeg,startAngle:angleFromPointer(ev.clientX,ev.clientY),centerX,centerY,moved:false};
  wrap.setPointerCapture?.(ev.pointerId);ev.preventDefault();return;
@@ -282,8 +501,9 @@ const dragStart=ev=>{const hole=ev.target.closest('[data-hole-grip]');if(hole&&r
  if(ev.target.matches('[data-sv-3d]')){ref.sceneDrag={x:ev.clientX,y:ev.clientY};ev.target.setPointerCapture?.(ev.pointerId);ev.preventDefault();return;}const g=ev.target.closest('[data-object-id]');if(!g||ref.view!=='front')return;const o=ref.model.objects.find(x=>x.id===g.dataset.objectId);if(!o)return;
  if(ev.shiftKey||ev.ctrlKey||ev.metaKey){pick(o.id,true);render();ev.preventDefault();return;}
  if(!ref.selection.has(o.id))pick(o.id,false);else ref.selected=o.id;
+ if(!ref.expanded){tool='edit';ref.panelOpen.add('selection')}
  const svg=g.closest('svg');if(!svg?.querySelector('#sv-front'))return;
- const rect=svg.getBoundingClientRect(),scaleX=svg.viewBox.baseVal.width/rect.width,scaleY=svg.viewBox.baseVal.height/rect.height;
+ const screenMatrix=svg.getScreenCTM();if(!screenMatrix)return;const scaleX=1/screenMatrix.a,scaleY=1/screenMatrix.d;
  ref.drag={ids:selectedIds(),id:o.id,startModel:C.normalize(ref.model),startCX:ev.clientX,startCY:ev.clientY,scaleX,scaleY,units:1/geom(ref.model).s,moved:false};
  wrap.setPointerCapture?.(ev.pointerId);ev.preventDefault();};
 wrap.addEventListener('pointerdown',dragStart);
@@ -303,7 +523,10 @@ const endDrag=()=>{if(ref.detailDrag){const r=ref.detailDrag;ref.detailDrag=null
 wrap.addEventListener('pointerup',endDrag);wrap.addEventListener('pointercancel',endDrag);wrap.addEventListener('wheel',ev=>{if(!ev.target.matches('[data-sv-3d]'))return;ev.preventDefault();ref.cam.zoom=Math.max(.45,Math.min(3,ref.cam.zoom*(ev.deltaY>0?.9:1.1)));drawPreview3D();},{passive:false});
 wrap.addEventListener('keydown',ev=>{
  const tag=document.activeElement?.tagName;if(['INPUT','TEXTAREA','SELECT'].includes(tag))return;
- if(ev.key==='Escape'&&ref.detailOpen){ev.preventDefault();ref.detailOpen=false;render();return;}if(ev.key==='Escape'&&(ref.expanded||ref.expanded3d)){ev.preventDefault();ref.expanded=false;ref.expanded3d=false;render();return;}if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='z'){ev.preventDefault();selectedAction(ev.shiftKey?'redo':'undo');return;}
+ if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('[data-object-id]')){
+  ev.preventDefault();pick(ev.target.dataset.objectId,ev.shiftKey);openTool('edit');return;
+ }
+ if(ev.key==='Escape'&&placing){ev.preventDefault();openTool('add');return;}if(ev.key==='Escape'&&ref.detailOpen){ev.preventDefault();ref.detailOpen=false;render();return;}if(ev.key==='Escape'&&(ref.expanded||ref.expanded3d)){ev.preventDefault();ref.expanded=false;ref.expanded3d=false;render();return;}if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='z'){ev.preventDefault();selectedAction(ev.shiftKey?'redo':'undo');return;}
  if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='d'){ev.preventDefault();selectedAction('duplicate');return;}
  if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='c'){ev.preventDefault();selectedAction('copy');return;}
  if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='v'){ev.preventDefault();selectedAction('paste');return;}
@@ -311,7 +534,7 @@ wrap.addEventListener('keydown',ev=>{
  const directions={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]};
  if(directions[ev.key]&&selectedIds().length){ev.preventDefault();const unit=(Number(ref.model.snapMm)||1)*(ev.shiftKey?10:1),[ax,az]=directions[ev.key];editModel(()=>{ref.model=C.transformObjects(ref.model,selectedIds(),{dx:ax*unit,dz:az*unit});});}
 });
-const onResize=()=>drawPreview3D();window.addEventListener('resize',onResize);render();return {getModel:()=>C.normalize(ref.model),setModel:m=>{snapshot();ref.model=C.normalize(m);ref.selected='';change(false)},getSheetSVG:()=>drawingSvg(ref.model,ref.selected,'sheet'),destroy:()=>{window.removeEventListener('resize',onResize);host.innerHTML='';},exportDXF:()=>C.toDXF(ref.model)};
+const onResize=()=>drawPreview3D();window.addEventListener('resize',onResize);render();return {resize:drawPreview3D,applyPending,hasPending:dirty,getModel:()=>C.normalize(ref.model),setModel:m=>{clearDraft();snapshot();ref.model=C.normalize(m);ref.selected='';ref.selection.clear();tool='size';change(false)},getSheetSVG:()=>drawingSvg(ref.model,ref.selected,'sheet'),destroy:()=>{window.removeEventListener('resize',onResize);host.innerHTML='';},exportDXF:()=>C.toDXF(ref.model)};
 }
-root.SVDetailer={mount,drawingSvg,fabricationHTML,studioSheets,sheetSVG,studioCSS,version:'9.0'};
+root.SVDetailer={mount,drawingSvg,fabricationHTML,studioSheets,sheetSVG,studioCSS,version:'10.0'};
 })(typeof window!=='undefined'?window:globalThis);

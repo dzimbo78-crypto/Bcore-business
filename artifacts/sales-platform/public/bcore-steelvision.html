@@ -480,8 +480,8 @@ body[data-theme="dark"] .v14-guide button,body[data-theme="dark"] .v14-chip,body
       <div class="section"><h4>Schody</h4>
         <div class="grid3">
           <div><label>Liczba stopni</label><input id="stairSteps" type="number" min="1"></div>
-          <div><label>Wysokość stopnia [cm]</label><input id="stairRise" type="number"></div>
-          <div><label>Głębokość stopnia [cm]</label><input id="stairRun" type="number"></div>
+          <div><label>Wysokość stopnia [cm]</label><input id="stairRise" type="number" step="any"></div>
+          <div><label>Głębokość stopnia [cm]</label><input id="stairRun" type="number" step="any"></div>
           <div><label>Szerokość biegu [cm]</label><input id="stairWidth" type="number"></div>
           <div><label>Balustrada</label><select id="stairSides"><option value="2">Po obu stronach</option><option value="1">Jedna strona</option><option value="0">Bez balustrady</option></select></div>
           <div><label>Długość podestu [m]</label><input id="landingLen" type="number" step="0.01"></div>
@@ -1137,7 +1137,7 @@ function v14LinearPostLayout(it){
 }
 function postsPerPiece(it){
  if(it.type==="frame")return (Math.max(1,+it.baysL||1)+1)*(Math.max(1,+it.baysW||1)+1);
- if(it.type==="stairs")return Math.max(0,(+it.stairSides||0)*(Math.ceil((it.stairSteps*it.stairRun/100)/1)+1));
+ if(it.type==="stairs")return Math.max(0,(+it.stairSides||0)*(Math.ceil(Math.round(it.stairSteps*it.stairRun*10000)/1000000)+1));
  if(it.type==="gate")return (+it.gateLeaves||1)===2?2:1;
  if(it.type==="platform")return Math.max(2,+it.platformLegs||4);
  if(!linear(it))return 0;
@@ -2281,7 +2281,7 @@ function renderSummary(){
  let txt=[];if(c.missing.length)txt.push("<b>Brakuje:</b> "+c.missing.join(", ")+".");if(c.warnings.length)txt.push("<b>Uwagi:</b><ul class='warnList'>"+c.warnings.map(w=>"<li>"+w+"</li>").join("")+"</ul>");if(!txt.length)txt.push("Dane bieżącej pozycji są kompletne do przygotowania wyceny.");$("#warnings").innerHTML=txt.join("<br>")
 }
 function detailsHtml(it){
- let geom=it.type==="stairs"?`${it.stairSteps} stopni • ${it.stairRise}×${it.stairRun} cm • szer. ${it.stairWidth} cm • ${it.stairStringers} policzki`:it.type==="frame"?`${it.frameL}×${it.frameW}×${it.frameH} m • pola ${it.baysL}×${it.baysW} • ${it.levels} poziom(y)`:it.segments.map(s=>`${s.name}: ${(+s.length).toFixed(2)} m / ${s.angle}°`).join(" • ");
+ let geom=it.type==="stairs"?`${it.stairSteps} stopni • ${+Number(it.stairRise).toFixed(4)}×${+Number(it.stairRun).toFixed(4)} cm • szer. ${it.stairWidth} cm • ${it.stairStringers} policzki`:it.type==="frame"?`${it.frameL}×${it.frameW}×${it.frameH} m • pola ${it.baysL}×${it.baysW} • ${it.levels} poziom(y)`:it.segments.map(s=>`${s.name}: ${(+s.length).toFixed(2)} m / ${s.angle}°`).join(" • ");
  return `<strong>${it.name}</strong><br><b>Typ:</b> ${typeName(it.type)} • <b>Ilość:</b> ${it.qty}<br><b>Geometria:</b> ${geom}<br>${linear(it)?`<b>Połączenia:</b> ${it.segments.slice(0,-1).map((s,i)=>`${i+1}→${i+2}: ${s.jointType}, szczelina ${+s.jointGap||0} mm`).join(" • ")||"—"}<br>`:""}<b>Długość / profile 1 szt.:</b> ${pieceLength(it).toFixed(2)} mb<br>
  <b>Materiał:</b> ${it.material} • słup ${it.postProfile} • góra ${it.topProfile} • dół ${it.bottomProfile}<br><b>Kryteria screeningu:</b> q=${it.designLineLoad} kN/m • H/${it.deflectionRatio} • max prześwit ${it.maxOpeningMm} mm • max rozstaw mocowań ${it.maxMountGapMm} mm<br><b>Optymalizacja:</b> cel ${(it.optimizerTargetPct||75)}% • stock ${it.stockLengthM} m • rzaz ${it.kerfMm} mm • limit transportowy ${it.transportLimitM} m<br>
  <b>Wypełnienie:</b> ${it.infill} • ${it.infillProfile} • ${it.infillMount}<br>
@@ -3244,7 +3244,7 @@ const v18OldDetails=detailsHtml;
 detailsHtml=function(it){
  const base=`<b>${escHtml(it.name)}</b><br><b>Typ:</b> ${escHtml(typeName(it.type))} • <b>Ilość:</b> ${it.qty}<br><b>Materiał:</b> ${escHtml(it.material)} • ${escHtml(finishName(it.finish))}<br>`;
  if(v18IsCustom(it))return base+`${v18Beams(it).length} profili 3D • ${pieceLength(it).toFixed(3)} m profili / szt.<br>Współrzędne, przekroje, masy i rysunki w karcie części.`;
- if(it.type==='stairs')return base+`<b>Schody:</b> ${it.stairSteps} stopni ${it.stairRise}×${it.stairRun} cm, szerokość ${it.stairWidth} cm<br><b>Policzki:</b> ${it.stairStringers} × ${it.stairStringerProfile}<br><b>Stopnie:</b> ${it.treadType} • noski: ${it.stairNosing}<br><b>Poręcze:</b> ${it.stairSides} stron, ${it.stairHandrailProfile}<br><b>Mocowanie:</b> dół ${it.stairBottomFix}; góra ${it.stairTopFix}<br><b>Materiały profilowe:</b> ${pieceLength(it).toFixed(2)} m / szt.`;
+ if(it.type==='stairs')return base+`<b>Schody:</b> ${it.stairSteps} stopni ${+Number(it.stairRise).toFixed(4)}×${+Number(it.stairRun).toFixed(4)} cm, szerokość ${it.stairWidth} cm<br><b>Policzki:</b> ${it.stairStringers} × ${it.stairStringerProfile}<br><b>Stopnie:</b> ${it.treadType} • noski: ${it.stairNosing}<br><b>Poręcze:</b> ${it.stairSides} stron, ${it.stairHandrailProfile}<br><b>Mocowanie:</b> dół ${it.stairBottomFix}; góra ${it.stairTopFix}<br><b>Materiały profilowe:</b> ${pieceLength(it).toFixed(2)} m / szt.`;
  if(it.type==='gate')return base+`<b>Brama:</b> światło ${it.gateOpening} m, wysokość ${it.gateHeight} cm, skrzydła ${it.gateLeaves}, ${it.gateOpeningType}<br><b>Rama:</b> ${it.gateFrameProfile}; słupy ${it.gatePostProfile}<br><b>Okucia:</b> ${it.gateHinges}, ${it.gateLock}; automatyka ${it.gateAutomation}<br><b>Fundament:</b> ${it.gateFoundation}, ${it.gateFoundationW}×${it.gateFoundationD} mm<br><b>Materiały profilowe:</b> ${pieceLength(it).toFixed(2)} m / szt.`;
  if(it.type==='fence')return base+`<b>Przęsła:</b> ${it.segments.map(x=>x.name+' '+x.length+' m').join(' • ')}<br><b>Wysokość:</b> ${it.height} cm; teren ${it.fenceTerrain}<br><b>Posadowienie:</b> ${it.fenceMountSystem}; fundament ${it.fenceFoundationW}×${it.fenceFoundationD} mm; osadzenie ${it.fenceEmbed} mm<br><b>Profile:</b> ${it.postProfile} / ${it.topProfile} / ${it.bottomProfile}`;
  if(it.type==='platform')return base+`<b>Pomost:</b> ${it.platformL}×${it.platformW}×${it.platformH} m, ${it.platformDeck}<br><b>Podpory:</b> ${it.platformLegs}; balustrady: ${it.platformRailSides} boków<br><b>Rama:</b> ${it.topProfile}; podpory ${it.postProfile}<br><b>Materiały profilowe:</b> ${pieceLength(it).toFixed(2)} m / szt.`;
@@ -3891,10 +3891,10 @@ v18LocalizeFlow();
 // Browser back/forward cache is a new simulator entry; reset the configuration too.
 window.addEventListener('pageshow', event => { if(event.persisted && typeof v14EmptyProject==='function') v14EmptyProject(); });
 </script>
-<link rel="stylesheet" href="/steelvision-detailer.css?v=9">
-<script src="/steelvision-detailer-core.js?v=9" defer></script>
-<script src="/steelvision-detailer-ui.js?v=9" defer></script>
-<script src="/bcore-detailer-integration.js?v=9" defer></script>
+<link rel="stylesheet" href="/steelvision-detailer.css?v=10">
+<script src="/steelvision-detailer-core.js?v=10" defer></script>
+<script src="/steelvision-detailer-ui.js?v=10" defer></script>
+<script src="/bcore-detailer-integration.js?v=10" defer></script>
 <script src="/bcore-steelvision-bridge.js?v=20" defer></script>
 </body>
 </html>
