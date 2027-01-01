@@ -539,3 +539,13 @@ test('quick stair rebuild links 12 treads, 3 stringers, width and rise into one 
  assert.throws(()=>C.rebuildStairs(d,{...fields,steps:1.5}));
  assert.ok(C.workshopPacket(d).tables.some((t:any)=>t.title.includes('Bieg prosty')));
 });
+
+test('step schedule uses the selected tread and fixings, never a fallback steel post profile',()=>{
+ const d=C.rebuildStairs(C.productPreset('stairs'),{steps:12,riseMm:175,runMm:280,widthMm:1050,stringers:3,sides:1});
+ const packet=C.workshopPacket(d,{type:'stairs',treadType:'Krata WEMA',stairBottomFix:'Blacha testowa',stairHandrailProfile:'50x40x2'});
+ const elements=packet.tables.find((t:any)=>t.title.startsWith('Elementy')).rows;
+ assert.equal(elements.filter((r:any)=>r[1]==='Krata WEMA').length,12);
+ const spec=packet.tables.find((t:any)=>t.title.startsWith('Schody • specyfikacja')).rows;
+ assert.ok(spec.some((r:any)=>r[1]==='Blacha testowa'));
+ assert.ok(spec.some((r:any)=>r[1]==='50x40x2'));
+});

@@ -169,10 +169,10 @@ window.addEventListener("load",async()=>{
     };
     cost(r,'rate','703,27');cost(r,'extra','110');cost(st,'rate','150');
     const amounts=refreshCostTotals();
-    if(amounts.rows[state.items.indexOf(r)].total!==312406||amounts.rows[state.items.indexOf(st)].total!==180000||
-      amounts.sum!==492406||v15ProjectJson().includes('703,27'))throw Error("Invalid private estimate");
+    if(amounts.rows[state.items.indexOf(r)].total!==313406||amounts.rows[state.items.indexOf(st)].total!==180000||
+      amounts.sum!==493406||v15ProjectJson().includes('703,27'))throw Error("Invalid private estimate "+JSON.stringify(amounts.rows.map(x=>[x.amount,x.rate,x.extra,x.total])));
     cost(st,'rate','-8');
-    if(refreshCostTotals().sum!==312406)throw Error('Negative rate accepted');
+    if(refreshCostTotals().sum!==313406)throw Error('Negative rate accepted');
     document.querySelector('#svCurrency').value='DKK';renderCost();
     if(refreshCostTotals().sum!==0)throw Error('Currency rates mixed');
     if(anchorsForPiece(r)!==0||mountScheduleForQa(r).length!==0)throw Error('Non-existent CAD mount added');

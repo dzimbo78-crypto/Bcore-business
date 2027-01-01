@@ -350,6 +350,18 @@ function workshopPacket(raw,item){
  if(d.productType==='stairs'&&d.flight){
   const f=stairParams(d);
   table('Bieg prosty • geometria nominalna',['Stopnie','Wys. stopnia','Głębokość','Szerokość','Skos','Kąt','Policzki','Poręcze'],[[f.steps,f.riseMm,f.runMm,f.widthMm,fmt(Math.hypot(d.heightMm,p.lengthMm)),rnd(Math.atan2(d.heightMm,p.lengthMm)*180/Math.PI,2)+'°',f.stringers,f.sides]]);
+  if(item){
+   const landing=Math.max(0,num(item.landingLen))*1000;
+   const opts=[['Stopnice',item.treadType,f.steps*d.quantity+' szt. • '+f.widthMm+' × '+f.runMm+' mm nominalnie'],
+    ['Wspornik stopnia',item.stairTreadSupport,'Przekrój i połączenie do potwierdzenia'],
+    ['Podstopnica',item.stairRiser,'Krawędź • '+(item.stairNosing||'do ustalenia')],
+    ['Poręcz',f.sides?item.stairHandrailProfile:'Brak',f.sides?f.sides*d.quantity+' szt. • skos po '+fmt(Math.hypot(d.heightMm,p.lengthMm))+' mm':'—'],
+    ['Słupki poręczy',f.sides?item.stairPostProfile:null,item.height?'Wysokość '+fmt(item.height*10)+' mm':'Wysokość do ustalenia'],
+    ['Podest górny',item.topLanding,landing?'Długość '+fmt(landing)+' mm • poza rysunkiem biegu':'Bez długości podestu w biegu'],
+    ['Mocowanie dolne',item.stairBottomFix,'Sposób połączenia do zatwierdzenia'],
+    ['Mocowanie górne',item.stairTopFix,'Sposób połączenia do zatwierdzenia']];
+   table('Schody • specyfikacja z konfiguratora',['Element','Wybrany wariant','Wymiary i uwagi'],opts.filter(row=>row[1]));
+  }
  }
  table('Odcinki i współrzędne rzutu',['Nr','Odcinek','Od X','Do X','Długość','Kąt od +X','Koniec w planie X / Y'],p.segments.map((v,i)=>{
   const a=station;station+=v.lengthMm;return ['S'+(i+1),v.name,fmt(a),fmt(station),v.lengthMm,v.angleDeg+'°',pts[i+1].map(fmt).join(' / ')];
@@ -390,7 +402,7 @@ function workshopPacket(raw,item){
   const a=g.parts[0];return [g.mark,m.mark,m.assemblySide,m.xMm,m.zMm,m.sideOffsetMm,[m.xMm-a.xMm,m.zMm-a.zMm,m.sideOffsetMm-a.sideOffsetMm].map(fmt).join(' / ')];
  })));
  table('Profile dodatkowe',['Opis','Przekrój','Od X','Do X','Odstęp','Bok','Oś Z'],d.extraProfiles.map(e=>[e.label,e.profile,e.fromMm,e.toMm,e.gapMm,e.sideMm,extraProfileHeight(d,e)]));
- table('Elementy • punkty charakterystyczne',['Opis','Przekrój / typ','X / Z początek','ΔX','ΔZ','X / Z koniec'],d.objects.filter(o=>['beam','brace','step'].includes(o.kind)||o.kind==='panel'&&d.panelType!=='Brak').map(o=>[o.label,o.kind==='panel'?d.panelType:o.profile,o.xMm+' / '+o.zMm,o.spanMm,o.riseMm,fmt(o.xMm+o.spanMm)+' / '+fmt(o.zMm+o.riseMm)]));
+ table('Elementy • punkty charakterystyczne',['Opis','Przekrój / typ','X / Z początek','ΔX','ΔZ','X / Z koniec'],d.objects.filter(o=>['beam','brace','step'].includes(o.kind)||o.kind==='panel'&&d.panelType!=='Brak').map(o=>[o.label,o.kind==='panel'?d.panelType:o.kind==='step'?(item?.treadType||'Stopnica'):o.profile,o.xMm+' / '+o.zMm,o.spanMm,o.riseMm,fmt(o.xMm+o.spanMm)+' / '+fmt(o.zMm+o.riseMm)]));
  table('Profile • długości geometryczne bez naddatków',['Nr','Element','Przekrój','Długość 1 szt.','Szt. razem','Suma długości'],p.pieces.map((o,i)=>[i+1,o.label,o.profile,o.lengthMm,d.quantity*(o.count||1),fmt(o.lengthMm*d.quantity*(o.count||1))]));
  return {d,p,plates,tables};
 }
