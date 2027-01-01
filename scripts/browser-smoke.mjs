@@ -128,6 +128,31 @@ window.addEventListener("load",async()=>{
     state.selected=0;
     document.querySelector("#delItem").click();
     if(state.detailSheets.length!==1||state.detailSheets[0].itemIndex!==0)throw Error("Wrong sheet after deletion");
+    const q=key=>document.querySelector('[data-quick="'+key+'"]');
+    const action=name=>document.querySelector('[data-action="'+name+'"]').click();
+    const create=type=>document.querySelector('[data-new-cad="'+type+'"]').click();
+    const save=()=>document.querySelector("#bcSaveDetails").click();
+    create("railing");
+    q("frontMm").value=3760;q("spacingMm").value=900;q("returnMm").value=540;
+    action("quick-return");
+    if(document.querySelectorAll('[data-seg][data-prop="name"]').length!==2)throw Error("Wing missing");
+    action("undo");
+    if(document.querySelectorAll('[data-seg][data-prop="name"]').length!==1)throw Error("Undo failed");
+    action("redo");save();
+    const r=current();
+    if(r.type!=="railing"||r.segments.length!==2||Math.abs(pieceLength(r)-4.3)>.0001||
+        postsPerPiece(r)!==7||bomForItem(r).find(v=>v.name==="Słupki")?.count!==7||
+        cutPiecesForItem(r).filter(v=>v.label==="słupek").length!==7||
+        !productionPartsForItem(r,state.selected).some(v=>v.desc==="Słupek"&&v.totalQty===7))
+      throw Error("Post schedule does not agree with CAD: "+JSON.stringify([r.type,r.segments.length,pieceLength(r),postsPerPiece(r)]));
+    create("stairs");q("steps").value=12;q("runMm").value=280;q("riseMm").value=175;
+    q("widthMm").value=1050;q("stringers").value=3;q("sides").value=1;action("quick-flight");save();
+    const st=current(),expected=3*Math.hypot(3.36,2.1);
+    const beams=bomForItem(st).find(v=>v.name==="Policzki / belki schodowe");
+    if(st.type!=="stairs"||st.stairSteps!==12||st.stairWidth!==105||!beams||beams.count!==3||
+       Math.abs(beams.length-expected)>.0001||cutPiecesForItem(st).filter(v=>v.label==="policzek").length!==3||
+       !productionPartsForItem(st,state.selected).some(v=>v.category==="Stopień"&&v.totalQty===12))
+      throw Error("Stair dimensions or quantities differ: "+JSON.stringify([st.type,st.stairSteps,st.stairWidth,beams]));
     const marker=document.createElement("div");
     marker.id="bcore-qa-all-8-categories-passed";
     marker.textContent="V4 STUDIO CATEGORIES VERIFIED";

@@ -514,3 +514,28 @@ test('v9 estimator-only plans use product units and correct projections',()=>{
   if(item.type==='platform')assert.ok(pdf.includes('W 1750')&&pdf.includes('H 1500'));
  }
 });
+
+test('quick rail tools split each segment independently and preserve plates and previous model',()=>{
+ const original=C.insertUndersideBracket(C.productPreset('railing',{lengthMm:3000}),1750).drawing;
+ const d=C.arrangePosts(original,{frontMm:3760,returnMm:540,turn:-90,spacingMm:900});
+ const p=C.fabricationPlan(d);
+ assert.equal(p.lengthMm,4300);assert.equal(d.segments[1].angleDeg,-90);
+ assert.deepEqual([...p.positions.map((x:any)=>x.xMm)],[0,752,1504,2256,3008,3760,4300]);
+ assert.equal(C.length(original),3000);assert.equal(p.mounts.length,3);
+ assert.throws(()=>C.arrangePosts(d,{spacingMm:0}));
+ assert.throws(()=>C.arrangePosts(d,{frontMm:500,spacingMm:900}));
+});
+test('quick stair rebuild links 12 treads, 3 stringers, width and rise into one model',()=>{
+ const original=C.productPreset('stairs');
+ const fields={steps:12,riseMm:175,runMm:280,widthMm:1050,stringers:3,sides:1};
+ const d=C.rebuildStairs(original,fields),p=C.fabricationPlan(d);
+ assert.equal(p.lengthMm,3360);assert.equal(p.heightMm,2100);
+ assert.equal(p.pieces.filter((o:any)=>o.lengthMm===1050).length,12);
+ const beam=p.pieces.find((o:any)=>o.label.includes('Policzek'));
+ assert.equal(beam.count,3);assert.ok(Math.abs(beam.lengthMm-Math.hypot(3360,2100))<.001);
+ assert.ok(C.summary(d).massKgEstimate>0);
+ assert.ok(!C.validate(d).some((o:any)=>o.code==='STAIR_CUSTOM'));
+ assert.throws(()=>C.rebuildStairs(d,{...fields,steps:0}));
+ assert.throws(()=>C.rebuildStairs(d,{...fields,steps:1.5}));
+ assert.ok(C.workshopPacket(d).tables.some((t:any)=>t.title.includes('Bieg prosty')));
+});
