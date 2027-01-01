@@ -34,7 +34,7 @@ function summary(raw){const d=normalize(raw),l=d.segments.reduce((a,s)=>a+s.leng
 const stairRail=stairRails(d,l);
 if(stairRail)kg+=stairRail.sides*(stairRail.span*profileSection(d.flight.railProfile).kgPerM+stairRail.height*stairRail.stations.length*profileSection(d.flight.railPostProfile).kgPerM)/1000;
 kg=rnd(kg);
-const panelsM2=d.panelType==='Brak'?0:rnd(l*d.clearPanelHeightMm/1000000,3);if(d.panelType.toLowerCase().includes('blacha'))kg=rnd(kg+panelsM2*d.panelThicknessMm*7.85);return {lengthMm:l,bays:Math.max(0,post.length-1),posts:post.length+(stairRail?stairRail.sides*stairRail.stations.length:0),plates:plates.length,under:under.length,supports:supports.length,topRailM:rnd(rails/1000,3),bottomRailM:d.bottomRail==='Brak'?0:rnd(rails/1000,3),postM:rnd(postM,3),extraRailM,panelM2:panelsM2,massKgEstimate:kg,quantity:d.quantity};}
+const panelsM2=d.panelType==='Brak'?0:rnd(l*d.clearPanelHeightMm/1000000,3);if(d.panelType.toLowerCase().includes('blacha'))kg=rnd(kg+panelsM2*d.panelThicknessMm*7.85);return {lengthMm:l,bays:Math.max(0,post.length-1),posts:post.length+(stairRail?stairRail.sides*stairRail.stations.length:0),plates:plates.length,under:under.length,supports:supports.length,topRailM:rnd(rails/1000,3),bottomRailM:d.bottomRail==='Brak'?0:rnd(rails/1000,3),postM:rnd(postM+(stairRail?stairRail.sides*stairRail.stations.length*stairRail.height/1000:0),3),extraRailM,panelM2:panelsM2,massKgEstimate:kg,quantity:d.quantity};}
 function validate(raw){const d=normalize(raw),s=summary(d),issues=[];if(['railing','fence','screen'].includes(d.productType)&&s.posts<2)issues.push({level:'error',code:'POSTS',message:'Wstaw co najmniej dwa słupki.'});if(d.productType==='gate'&&!d.objects.some(o=>o.kind==='hinge'))issues.push({level:'warning',code:'HINGE',message:'Nie dodano zawiasów bramy — sprawdź sposób podparcia.'});if(d.segments.some(x=>x.lengthMm<200))issues.push({level:'warning',code:'SHORT',message:'Bardzo krótki odcinek — sprawdź możliwość wykonania.'});if(d.objects.some(o=>o.xMm<0||o.xMm>s.lengthMm))issues.push({level:'error',code:'OUTSIDE',message:'Element poza odcinkiem.'});const posts=d.objects.filter(x=>x.kind==='post').sort((a,b)=>a.xMm-b.xMm);for(let i=1;i<posts.length;i++){const dist=posts[i].xMm-posts[i-1].xMm;if(dist<=0)issues.push({level:'error',code:'POST_DUP',message:'Dwa słupki mają tę samą stację.'});if(dist>d.postIntervalMm)issues.push({level:'warning',code:'SPAN',message:`Rozstaw słupków ${rnd(dist,0)} mm przekracza ustawiony limit informacyjny ${d.postIntervalMm} mm.`});}
 for(let o of d.objects.filter(x=>['plate','under','wall','hinge'].includes(x.kind))){if(o.plateWidthMm<o.holeDiaMm+10)issues.push({level:'warning',code:'HOLE_EDGE',message:`${o.label||o.id}: szerokość blaszki może być za mała względem otworu.`});if(o.holeCount>0&&o.holeDiaMm<=0)issues.push({level:'error',code:'HOLE',message:`${o.label||o.id}: brak średnicy otworu.`});if(o.kind==='under'&&o.projectionMm===0)issues.push({level:'warning',code:'SUPPORT_PROJ',message:`${o.label||o.id}: brak wysięgu wspornika.`});if(o.holeCount>0&&o.holeDiaMm>=Math.min(o.plateWidthMm,o.plateHeightMm))issues.push({level:'warning',code:'HOLE_GEOMETRY',message:`${o.label||o.id}: średnica otworu może nie mieścić się w blaszce.`});const points=detailDims(o).holes;
 if(points.some((p,i)=>points.slice(0,i).some(q=>Math.hypot(p.x-q.x,p.y-q.y)<o.holeDiaMm)))
@@ -112,7 +112,7 @@ function duplicateObjects(raw,ids,dx=100,dz=0){
   if(d.objects.length+copied.length>=400)break;
   let id;do{id=original.id+'-copy'+seq++;}while(existing.has(id));existing.add(id);
   copied.push({...original,id,label:safe((original.label||original.kind)+' (kopia)',100),
-   xMm:clamp(original.xMm+num(dx),0,L,original.xMm),zMm:clamp(original.zMm+num(dz),-1000,5000,original.zMm)});
+   xMm:clamp(original.xMm+num(dx),0,L,original.xMm),zMm:clamp(original.zMm+num(dz),-1000,30000,original.zMm)});
  }
  d.objects.push(...copied);return {drawing:normalize(d),ids:copied.map(x=>x.id)};
 }
@@ -131,7 +131,7 @@ function repeatObjects(raw,ids,count=2,stepMm=500){
 }
 function transformObjects(raw,ids,{dx=0,dz=0,alignZ=null,space=null}={}){
  const d=normalize(raw),wanted=new Set(Array.isArray(ids)?ids:[ids]);const selected=d.objects.filter(o=>wanted.has(o.id));if(!selected.length)return d;
- if(alignZ!==null){const z=clamp(alignZ,-1000,5000,0);for(const o of selected)o.zMm=z;}
+ if(alignZ!==null){const z=clamp(alignZ,-1000,30000,0);for(const o of selected)o.zMm=z;}
  if(space!==null&&selected.length>2){const order=[...selected].sort((a,b)=>a.xMm-b.xMm),first=order[0].xMm,last=order[order.length-1].xMm;
   const step=Math.max(0,last-first)/(order.length-1);order.forEach((o,i)=>o.xMm=rnd(first+step*i,1));}
  for(const o of selected){o.xMm=clamp(o.xMm+num(dx),0,length(d),o.xMm);o.zMm=clamp(o.zMm+num(dz),-1000,30000,o.zMm);}
@@ -275,7 +275,7 @@ const MOUNT_PRESETS={
 function insertMountPreset(raw,presetId='',xMm,zMm=0){
  const d=normalize(raw),preset=Object.values(MOUNT_PRESETS).find(x=>x.key===presetId)||MOUNT_PRESETS[d.productType]||MOUNT_PRESETS.custom;
  if(d.objects.length>=400)return {drawing:d,ids:[]};
- const id=makeId(),plate={...preset,id,label:preset.label,xMm:clamp(xMm,0,length(d),length(d)/2),zMm:clamp(zMm,-1000,5000,0),rotationDeg:0,yawDeg:0,sideOffsetMm:0,holePoints:[],assemblySide:'single',assemblyId:''};
+ const id=makeId(),plate={...preset,id,label:preset.label,xMm:clamp(xMm,0,length(d),length(d)/2),zMm:clamp(zMm,-1000,30000,0),rotationDeg:0,yawDeg:0,sideOffsetMm:0,holePoints:[],assemblySide:'single',assemblyId:''};
  d.objects.push(plate);return {drawing:normalize(d),ids:[id]};
 }
 function makeBilateralPlates(raw,sourceId,spacingMm){
@@ -316,7 +316,7 @@ function setInfill(raw,requested='Brak'){
 function insertUndersideBracket(raw,atMm,opts={}){
  const d=normalize(raw);
  if(d.objects.length>397)return {drawing:d,ids:[]};
- const x=clamp(atMm,0,length(d),length(d)/2),z=clamp(opts.zMm,-1000,5000,0);
+ const x=clamp(atMm,0,length(d),length(d)/2),z=clamp(opts.zMm,-1000,30000,0);
  const drop=clamp(opts.dropMm,60,1500,170),stemProfile=safe(opts.profile||'40x40x3',55);
  const tabW=clamp(opts.plateWidthMm,45,500,110),tabH=clamp(opts.plateHeightMm,25,500,50);
  const tabT=clamp(opts.plateThicknessMm,3,60,8),dia=clamp(opts.holeDiaMm,6,100,10);
@@ -747,5 +747,5 @@ function rebuildStairs(raw,input){
  return normalize(d);
 }
 
-return {infillNames,infillKey,applyItem,railPlan,arrangePosts,stairDimensions,rebuildStairs,stairParams,productView,sheetView,workshopPacket,drawingConflicts,MOUNT_PRESETS,insertMountPreset,makeBilateralPlates,setInfill,insertUndersideBracket,PRODUCT_TYPES,productPreset,base,normalize,rotate2,mountPoints2D,referencePoints,snapToReference,fabricationPlan,length,pathPoints,atStation,profileSection,extraProfileHeight,sceneFrom,summary,validate,bom,detailDims,toDXF,duplicateObjects,repeatObjects,transformObjects,esc,rnd};
+return {stairRails,infillNames,infillKey,applyItem,railPlan,arrangePosts,stairDimensions,rebuildStairs,stairParams,productView,sheetView,workshopPacket,drawingConflicts,MOUNT_PRESETS,insertMountPreset,makeBilateralPlates,setInfill,insertUndersideBracket,PRODUCT_TYPES,productPreset,base,normalize,rotate2,mountPoints2D,referencePoints,snapToReference,fabricationPlan,length,pathPoints,atStation,profileSection,extraProfileHeight,sceneFrom,summary,validate,bom,detailDims,toDXF,duplicateObjects,repeatObjects,transformObjects,esc,rnd};
 });

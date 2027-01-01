@@ -245,6 +245,7 @@ function completionProbe(){
      const route=${mode};
      const done=()=>{
        if(document.body.dataset.qaError)return true;
+       if(route.includes("studio="))return document.querySelector("#bcDetailerDialog[open] .sv10-strip");
        if(route.includes("categories"))return document.getElementById("bcore-qa-all-8-categories-passed");
        if(route.includes("fallback"))return document.body.innerText.includes("BCS-QA0002");
        if(route.includes("bcore_qa="))return document.getElementById("bcore-qa-end-to-end-complete");
@@ -358,6 +359,8 @@ try{
   await check("advanced SteelVision quote bridge visible","/bcore-steelvision.html",[
     'id="bcoreSteelVisionV19Quote"', 'id="bcoreSteelVisionV19QuoteTop"'
   ]);
+  await check("direct staircase design link","/bcore-steelvision.html?studio=schody",['data-action="quick-total"','data-quick="stringers"']);
+  await check("direct railing design link","/bcore-steelvision.html?studio=balustrada",['data-action="layout-U"','data-quick="frontMm"']);
   await check("cinematic contact form mounts","/#/kontakt",[
     'id="bcore-contact-form"','name="message"'
   ]);

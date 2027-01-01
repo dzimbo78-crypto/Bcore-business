@@ -123,7 +123,7 @@ function open(){pendingItem=null;if(!state||!Array.isArray(state.items)||!state.
  baseline=JSON.stringify(C.normalize(doc));editor?.destroy();editor=U.mount('#bcDetailerHost',{initial:doc});
  if(saved)compareAtOpen(it,doc);
  $('bcDetailerTitle').textContent='SteelVision · '+(C.PRODUCT_TYPES?.[validType(it.type)]||it.name||'Studio');
- $('bcDetailerDialog').showModal();$('bcDetailerHost').scrollTop=0;window.dispatchEvent(new Event('resize'));
+ $('bcDetailerDialog').showModal();$('bcDetailerHost').scrollTop=0;editor.resize();
 }
 function newItem(type){
  if(state.items.length>=60)return alert('Limit 60 pozycji. Podziel zamówienie.');
@@ -135,7 +135,7 @@ function newItem(type){
  const model=drawingFor(pendingItem,-1);
  baseline=JSON.stringify(model);editor?.destroy();editor=U.mount('#bcDetailerHost',{initial:model});
  $('bcDetailerTitle').textContent='SteelVision · '+pendingItem.name+' • nowa pozycja';
- $('bcDetailerDialog').showModal();$('bcDetailerHost').scrollTop=0;window.dispatchEvent(new Event('resize'));
+ $('bcDetailerDialog').showModal();$('bcDetailerHost').scrollTop=0;editor.resize();
 }
 function close(){if(editor&&(editor.hasPending()||JSON.stringify(editor.getModel())!==baseline)&&!confirm(T('Odrzucić zmiany rysunku?','Discard drawing edits?','Änderungen verwerfen?')))return;
  pendingItem=null;editor?.destroy();editor=null;$('bcDetailerDialog').close();baseline='';}
@@ -238,6 +238,12 @@ function init(){if($('bcDetailerButton'))return;
  document.addEventListener('click',queue);document.addEventListener('change',queue);document.addEventListener('input',queue);
  const obs=new MutationObserver(queue);const group=document.querySelector('.productGrid');if(group)obs.observe(group,{subtree:true,attributes:true,attributeFilter:['class']});
  mountSharedPreview();refresh();
+ const start=new URLSearchParams(location.search).get('studio');
+ if(start==='schody'||start==='balustrada'){
+  const launch=()=>{if(!editor)newItem(start==='schody'?'stairs':'railing')};
+  if(document.readyState==='complete')launch();
+  else window.addEventListener('load',launch,{once:true});
+ }
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
