@@ -353,7 +353,7 @@ function buildDetailerSheets(design: ObjectMap): PlanSheet[] {
     const out:PlanSheet[]=[{
       title:"DETAIL DRAWING / "+d.productType.toUpperCase()+tag,
       notes:[caption,"Length: "+Number(p.lengthMm.toFixed(3))+" mm | Elevation: "+d.heightMm+" mm",
-        "Infill / wypelnienie: "+d.panelType+(d.panelType==="Brak"?"":" / "+d.panelThicknessMm+" mm"),
+        "Infill / wypelnienie: "+d.panelType+(["Pręty pionowe","Profile poziome"].includes(String(d.panelType))?" / "+take(raw.infillProfile||"20x20x2",80):d.panelType==="Brak"?"":" / "+d.panelThicknessMm+" mm"),
         "Rozwinięcie i rzut osi. X od początku rozwinięcia, Z od poziomu 0. Wymiary w mm, bez skali."],
       geometry:vectors(studio.sheetView(packet,"front"),357)+vectors(studio.sheetView(packet,"plan"),95)
     }];

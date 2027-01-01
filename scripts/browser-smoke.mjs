@@ -198,6 +198,23 @@ window.addEventListener("load",async()=>{
     save();
     if(dialog.open||current().shape!=="U"||postsPerPiece(current())!==8||Math.abs(pieceLength(current())-5.07)>.0001)
       throw Error("Direct save lost the pending U-shape "+JSON.stringify(current().segments));
+    const checkBars=(vertical,expected)=>{
+      const it=current(),doc=savedCad(it),bar=SVDetailCore.barLayout(doc);
+      const desc=vertical?'Pionowe wypełnienie':'Poziome wypełnienie';
+      const cuts=cutPiecesForItem(it).filter(v=>v.label===(vertical?'wypełnienie pionowe':'wypełnienie poziome'));
+      const bom=bomForItem(it).find(v=>v.name===desc);
+      const parts=productionPartsForItem(it,state.selected).filter(v=>v.desc.startsWith(vertical?'Wypełnienie pionowe':'Wypełnienie poziome'));
+      if(!bar||bar.total!==expected||bom?.count!==expected||cuts.length!==expected||
+         Math.abs(cuts.reduce((n,v)=>n+v.length,0)*1000-bar.totalMm)>.001||
+         parts.reduce((n,v)=>n+v.totalQty,0)!==expected||
+         SVDetailCore.sceneFrom(doc).lines.filter(v=>v.kind==='infill').length!==expected)
+        throw Error('Infill quantity mismatch '+JSON.stringify([desc,expected,bar?.total,bom?.count,cuts.length,parts.length]));
+    };
+    checkBars(true,44);
+    document.querySelector("#bcDetailerButton").click();action("tool-add");
+    const choose=document.querySelector('[data-infill-choice]');choose.value='Profile poziome';choose.dispatchEvent(new Event('change',{bubbles:true}));
+    const count=document.querySelector('[data-edit="hbarCount"]');count.value=4;count.dispatchEvent(new Event('change',{bubbles:true}));
+    save();checkBars(false,28);
     document.querySelector("#bcDetailerButton").click();action("tool-add");testWidth();
     action("place-start");
     const svg=studio().querySelector(".sv-mainpanel svg"),g=svg.querySelector("#sv-front");

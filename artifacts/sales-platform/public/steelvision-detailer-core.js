@@ -18,12 +18,47 @@ const PRODUCT_TYPES={railing:'Balustrada',fence:'Ogrodzenie',stairs:'Schody',gat
 const allowedKind=new Set(['post','plate','under','wall','support','note','beam','brace','step','hinge','panel']);
 function normalize(raw){let def=base(),d={...def,...(raw&&typeof raw==='object'?raw:{})};d.productType=Object.hasOwn(PRODUCT_TYPES,d.productType)?d.productType:'railing';d.name=safe(d.name,180);d.revision=safe(d.revision,15);d.quantity=Math.floor(clamp(d.quantity,1,100,1));for(const k of ['heightMm','lowerExtensionMm','panelThicknessMm','clearPanelHeightMm','snapMm','postIntervalMm','leftRaiseMm'])d[k]=clamp(d[k],k==='heightMm'?350:0,k==='heightMm'?30000:10000,def[k]);for(const k of ['material','finish','topRail','bottomRail','postProfile','panelType'])d[k]=safe(d[k]);d.segments=(Array.isArray(d.segments)?d.segments:[]).slice(0,30).filter(s=>s&&typeof s==='object').map((s,i)=>({id:safe(s.id||'s'+i,40),name:safe(s.name||'Odcinek '+(i+1)),lengthMm:clamp(s.lengthMm,50,30000,1000),angleDeg:clamp(s.angleDeg,-360,360,0)}));if(!d.segments.length)d.segments=def.segments;const L=d.segments.reduce((a,s)=>a+s.lengthMm,0);d.objects=(Array.isArray(d.objects)?d.objects:[]).slice(0,400).filter(o=>o&&typeof o==='object'&&allowedKind.has(o.kind)).map((o,i)=>({id:safe(o.id||'o'+i,90),kind:o.kind,label:safe(o.label,100),xMm:clamp(o.xMm,0,L,0),zMm:clamp(o.zMm,-1000,30000,0),plateWidthMm:clamp(o.plateWidthMm,10,1000,o.kind==='plate'?60:120),plateHeightMm:clamp(o.plateHeightMm,10,1000,25),holeDiaMm:clamp(o.holeDiaMm,0,120,10),holeCount:Math.floor(clamp(o.holeCount,0,16,2)),projectionMm:clamp(o.projectionMm,0,2000,440),dropMm:clamp(o.dropMm,0,1500,170),spanMm:clamp(o.spanMm,0,30000,750),riseMm:clamp(o.riseMm,-30000,30000,0),profile:safe(o.profile||d.postProfile,55),rotationDeg:clamp(o.rotationDeg,-360,360,0),yawDeg:clamp(o.yawDeg,-360,360,0),holeEdgeMm:clamp(o.holeEdgeMm,0,300,10),holePattern:['auto','line','grid'].includes(o.holePattern)?o.holePattern:'auto',face:['front','back','left','right','underside'].includes(o.face)?o.face:'front',plateThicknessMm:clamp(o.plateThicknessMm,1,40,6),sideOffsetMm:clamp(o.sideOffsetMm,-1000,1000,0),mountTo:['profile','wall','slab','floor','custom'].includes(o.mountTo)?o.mountTo:(o.kind==='under'?'slab':o.kind==='wall'?'wall':'profile'),assemblyId:safe(o.assemblyId||'',80),assemblySide:['left','right','single'].includes(o.assemblySide)?o.assemblySide:'single',holePoints:(Array.isArray(o.holePoints)?o.holePoints:[]).slice(0,16).filter(p=>p&&Number.isFinite(Number(p.x))&&Number.isFinite(Number(p.y))).map(p=>({x:clamp(p.x,0,clamp(o.plateWidthMm,10,1000,120),0),y:clamp(p.y,0,clamp(o.plateHeightMm,10,1000,25),0)}))}));for(const o of d.objects)if(o.holePoints.length)o.holeCount=o.holePoints.length;d.extraProfiles=(Array.isArray(d.extraProfiles)?d.extraProfiles:[]).slice(0,40).filter(e=>e&&typeof e==='object').map((e,i)=>({id:safe(e.id||'X'+i,50),label:safe(e.label||'Dodatkowy profil '+(i+1),100),profile:safe(e.profile||d.topRail,55),fromMm:clamp(e.fromMm,0,L,0),toMm:clamp(e.toMm,0,L,L),gapMm:clamp(e.gapMm,-500,2000,80),sideMm:clamp(e.sideMm,-1000,1000,0)}));if(d.productType!=='stairs'||!d.flight||typeof d.flight!=='object')delete d.flight;
 else d.flight={steps:Math.floor(clamp(d.flight.steps,1,100)),widthMm:clamp(d.flight.widthMm,1,30000,1000),stringers:Math.floor(clamp(d.flight.stringers,1,20,2)),sides:Math.floor(clamp(d.flight.sides,0,2,2)),runMm:clamp(d.flight.runMm,0,30000),riseMm:clamp(d.flight.riseMm,0,30000),beamId:safe(d.flight.beamId,90),railHeightMm:clamp(d.flight.railHeightMm,1,30000,1050),railProfile:safe(d.flight.railProfile||'',55),railPostProfile:safe(d.flight.railPostProfile||'',55)};
+d.infillProfile=safe(d.infillProfile||'20x20x2',80);
+d.infillSpacing=clamp(d.infillSpacing,30,10000,100);
+d.hbarCount=Math.floor(clamp(d.hbarCount,1,100,5));
 d.notes=(Array.isArray(d.notes)?d.notes:[]).slice(0,80).map(s=>safe(s,400));d.engineeringApproved=Boolean(d.engineeringApproved);d.app='steelvision-detailer';d.schema=3;return d;}
 function length(d){return normalize(d).segments.reduce((s,x)=>s+x.lengthMm,0);}
 function pathPoints(d){let p=[[0,0]],heading=0,at=0;for(let s of normalize(d).segments){heading=s.angleDeg*Math.PI/180;let last=p[p.length-1];p.push([rnd(last[0]+s.lengthMm*Math.cos(heading),4),rnd(last[1]+s.lengthMm*Math.sin(heading),4)]);at+=s.lengthMm;}return p;}
-function atStation(d,s){let segs=normalize(d).segments,point=[0,0],remaining=Math.max(0,Math.min(s,segs.reduce((a,b)=>a+b.lengthMm,0)));for(const g of segs){const use=Math.min(remaining,g.lengthMm),a=g.angleDeg*Math.PI/180;point=[point[0]+use*Math.cos(a),point[1]+use*Math.sin(a)];remaining-=use;if(remaining<=0)break;}return point;}
+function atStation(d,s){return pointAt(normalize(d).segments,s)}
+function pointAt(segs,s){let point=[0,0],remaining=Math.max(0,Math.min(s,segs.reduce((a,b)=>a+b.lengthMm,0)));for(const g of segs){const use=Math.min(remaining,g.lengthMm),a=g.angleDeg*Math.PI/180;point=[point[0]+use*Math.cos(a),point[1]+use*Math.sin(a)];remaining-=use;if(remaining<=0)break;}return point;}
 function profileSection(profile){let parts=safe(profile).match(/^(\d+(?:\.\d+)?)[xX×](\d+(?:\.\d+)?)(?:[xX×](\d+(?:\.\d+)?))?$/);if(!parts)return {a:40,b:40,t:2,kgPerM:0};let a=+parts[1],b=+parts[2],t=Math.min(+parts[3]||2,a/2,b/2);let area=a*b-(a-2*t)*(b-2*t);return {a,b,t,kgPerM:rnd(area*.00785,3)};}
 const hasRails=d=>['railing','fence','screen','custom'].includes(d.productType);
+// Nominal bar axes by bay. The post faces bound each bay, so a corner
+// or an intermediate post never doubles as an infill bar.
+function barLayout(d){
+ if(!hasRails(d)||!['Pręty pionowe','Profile poziome'].includes(d.panelType)||d.objects.some(o=>o.kind==='panel'))return null;
+ const vertical=d.panelType==='Pręty pionowe',post=profileSection(d.postProfile).a;
+ const bottom=60,top=d.heightMm-profileSection(d.topRail).b,usable=top-bottom;
+ const spacing=clamp(d.infillSpacing,30,10000,100),rows=Math.floor(clamp(d.hbarCount,1,100,5));
+ const profile=safe(d.infillProfile||'20x20x2',80).split('/')[0].trim().replace(/[×X]/g,'x');
+ const sec=profileSection(profile),thickness=sec.kgPerM?(vertical?sec.a:sec.b):0;
+ const axes=d.objects.filter(o=>o.kind==='post').map(o=>o.xMm).sort((a,b)=>a-b);
+ const bays=[];let total=0,totalMm=0,opening=0,invalid=false;
+ for(let i=1;i<axes.length;i++){
+  const left=axes[i-1]+post/2,right=axes[i]-post/2,width=right-left;
+  if(width<=0||usable<=0){invalid=true;continue}
+  const count=vertical?Math.max(0,Math.ceil(width/spacing-1e-10)-1):rows;
+  const pitch=(vertical?width:usable)/(count+1),len=vertical?usable:width;
+  if(count&&pitch<thickness)invalid=true;
+  const gap=count?pitch-thickness/2:pitch;
+  bays.push({label:'P'+i+'–P'+(i+1),left,right,count,pitch,lengthMm:rnd(len,3),start:(vertical?left:bottom)+pitch,gap});
+  total+=count;totalMm+=count*len;opening=Math.max(opening,gap);
+ }
+ return {vertical,profile,thickness,spacing,bottom,top,bays,total,totalMm,opening,invalid,tooMany:total>3000};
+}
+function eachBar(layout,draw){
+ if(!layout||layout.tooMany)return;
+ for(const bay of layout.bays)for(let i=0;i<bay.count;i++){
+  const at=bay.start+bay.pitch*i;
+  if(layout.vertical)draw(at,layout.bottom,at,layout.top);
+  else draw(bay.left,at,bay.right,at);
+ }
+}
 function summary(raw){const d=normalize(raw),l=d.segments.reduce((a,s)=>a+s.lengthMm,0),post=d.objects.filter(x=>x.kind==='post'),plates=d.objects.filter(x=>['plate','wall'].includes(x.kind)),under=d.objects.filter(x=>x.kind==='under'),supports=d.objects.filter(x=>x.kind==='support');const rails=hasRails(d)?l:0;const postM=post.length*d.heightMm/1000;let kg=rnd(rails/1000*(profileSection(d.topRail).kgPerM+profileSection(d.bottomRail).kgPerM)+postM*profileSection(d.postProfile).kgPerM);const extraRailM=rnd(d.extraProfiles.reduce((n,p)=>n+Math.max(0,p.toMm-p.fromMm),0)/1000,3);kg=rnd(kg+d.extraProfiles.reduce((n,p)=>n+Math.max(0,p.toMm-p.fromMm)/1000*profileSection(p.profile).kgPerM,0));for(const o of d.objects){
  if(['beam','brace','support'].includes(o.kind)){
   const mm=o.kind==='support'?o.dropMm:Math.hypot(o.spanMm,o.riseMm);
@@ -33,8 +68,10 @@ function summary(raw){const d=normalize(raw),l=d.segments.reduce((a,s)=>a+s.leng
 }
 const stairRail=stairRails(d,l);
 if(stairRail)kg+=stairRail.sides*(stairRail.span*profileSection(d.flight.railProfile).kgPerM+stairRail.height*stairRail.stations.length*profileSection(d.flight.railPostProfile).kgPerM)/1000;
+const bars=barLayout(d);
+if(bars)kg+=bars.totalMm*profileSection(bars.profile).kgPerM/1000;
 kg=rnd(kg);
-const panelsM2=d.panelType==='Brak'?0:rnd(l*d.clearPanelHeightMm/1000000,3);if(d.panelType.toLowerCase().includes('blacha'))kg=rnd(kg+panelsM2*d.panelThicknessMm*7.85);return {lengthMm:l,bays:Math.max(0,post.length-1),posts:post.length+(stairRail?stairRail.sides*stairRail.stations.length:0),plates:plates.length,under:under.length,supports:supports.length,topRailM:rnd(rails/1000,3),bottomRailM:d.bottomRail==='Brak'?0:rnd(rails/1000,3),postM:rnd(postM+(stairRail?stairRail.sides*stairRail.stations.length*stairRail.height/1000:0),3),extraRailM,panelM2:panelsM2,massKgEstimate:kg,quantity:d.quantity};}
+const panelsM2=d.panelType==='Brak'||bars?0:rnd(l*d.clearPanelHeightMm/1000000,3);if(d.panelType.toLowerCase().includes('blacha'))kg=rnd(kg+panelsM2*d.panelThicknessMm*7.85);return {lengthMm:l,bays:Math.max(0,post.length-1),posts:post.length+(stairRail?stairRail.sides*stairRail.stations.length:0),plates:plates.length,under:under.length,supports:supports.length,topRailM:rnd(rails/1000,3),bottomRailM:d.bottomRail==='Brak'?0:rnd(rails/1000,3),postM:rnd(postM+(stairRail?stairRail.sides*stairRail.stations.length*stairRail.height/1000:0),3),extraRailM,panelM2:panelsM2,massKgEstimate:kg,quantity:d.quantity};}
 function validate(raw){const d=normalize(raw),s=summary(d),issues=[];if(['railing','fence','screen'].includes(d.productType)&&s.posts<2)issues.push({level:'error',code:'POSTS',message:'Wstaw co najmniej dwa słupki.'});if(d.productType==='gate'&&!d.objects.some(o=>o.kind==='hinge'))issues.push({level:'warning',code:'HINGE',message:'Nie dodano zawiasów bramy — sprawdź sposób podparcia.'});if(d.segments.some(x=>x.lengthMm<200))issues.push({level:'warning',code:'SHORT',message:'Bardzo krótki odcinek — sprawdź możliwość wykonania.'});if(d.objects.some(o=>o.xMm<0||o.xMm>s.lengthMm))issues.push({level:'error',code:'OUTSIDE',message:'Element poza odcinkiem.'});const posts=d.objects.filter(x=>x.kind==='post').sort((a,b)=>a.xMm-b.xMm);for(let i=1;i<posts.length;i++){const dist=posts[i].xMm-posts[i-1].xMm;if(dist<=0)issues.push({level:'error',code:'POST_DUP',message:'Dwa słupki mają tę samą stację.'});if(dist>d.postIntervalMm)issues.push({level:'warning',code:'SPAN',message:`Rozstaw słupków ${rnd(dist,0)} mm przekracza ustawiony limit informacyjny ${d.postIntervalMm} mm.`});}
 for(let o of d.objects.filter(x=>['plate','under','wall','hinge'].includes(x.kind))){if(o.plateWidthMm<o.holeDiaMm+10)issues.push({level:'warning',code:'HOLE_EDGE',message:`${o.label||o.id}: szerokość blaszki może być za mała względem otworu.`});if(o.holeCount>0&&o.holeDiaMm<=0)issues.push({level:'error',code:'HOLE',message:`${o.label||o.id}: brak średnicy otworu.`});if(o.kind==='under'&&o.projectionMm===0)issues.push({level:'warning',code:'SUPPORT_PROJ',message:`${o.label||o.id}: brak wysięgu wspornika.`});if(o.holeCount>0&&o.holeDiaMm>=Math.min(o.plateWidthMm,o.plateHeightMm))issues.push({level:'warning',code:'HOLE_GEOMETRY',message:`${o.label||o.id}: średnica otworu może nie mieścić się w blaszce.`});const points=detailDims(o).holes;
 if(points.some((p,i)=>points.slice(0,i).some(q=>Math.hypot(p.x-q.x,p.y-q.y)<o.holeDiaMm)))
@@ -53,11 +90,16 @@ if(d.flight){
    steps.some((o,i)=>Math.abs(o.xMm-i*f.runMm)>.01||Math.abs(o.zMm-(i+1)*f.riseMm)>.01||Math.abs(o.spanMm-f.runMm)>.01||o.riseMm!==0))
   issues.push({level:'warning',code:'STAIR_CUSTOM',message:'Stopnie lub policzek różnią się od biegu regularnego. Sprawdź każdy wymiar i kalkulację przed wykonaniem.'});
 }
+const bars=barLayout(d);
+if(bars?.invalid)issues.push({level:'error',code:'BAR_CLEARANCE',message:'Za mało miejsca na profile wypełnienia. Sprawdź słupki, wysokość i podział pól.'});
+if(bars?.tooMany)issues.push({level:'error',code:'BAR_LIMIT',message:'Ponad 3000 prętów na rysunku. Podziel na pozycje, aby wyświetlić osie.'});
+if(bars&&!bars.thickness)issues.push({level:'warning',code:'BAR_SPEC',message:'Nieznany przekrój wypełnienia. Zweryfikuj masę i prześwit.'});
 if(!d.engineeringApproved)issues.push({level:'info',code:'ENGINEERING',message:'Obciążenia, kotwy, spoiny i podłoże wymagają niezależnej weryfikacji projektanta.'});return issues;}
-function bom(raw){const d=normalize(raw),s=summary(d),cnt={};for(let o of d.objects){if(o.kind==='panel'&&d.panelType==='Brak')continue;let key= o.kind==='post'?'Słupek '+d.postProfile: o.kind==='plate'?'Blaszka '+o.plateWidthMm+'×'+o.plateHeightMm+' '+o.face+' '+o.holeCount+'×Ø'+o.holeDiaMm:o.kind==='under'?'Wspornik od spodu '+o.projectionMm+'×'+o.dropMm+' / '+o.plateWidthMm+'×'+o.plateHeightMm+' '+o.holeCount+'×Ø'+o.holeDiaMm:o.kind==='wall'?'Mocowanie do ściany ('+o.face+') '+o.plateWidthMm+'×'+o.plateHeightMm+' '+o.holeCount+'×Ø'+o.holeDiaMm:o.kind==='support'?'Podpora dodatkowa':o.kind==='hinge'?'Zawias / mocowanie bramy':o.kind==='beam'?'Belka '+o.profile+' '+Math.round(Math.hypot(o.spanMm,o.riseMm))+' mm':o.kind==='brace'?'Stężenie '+o.profile+' '+Math.round(Math.hypot(o.spanMm,o.riseMm))+' mm':o.kind==='step'?'Stopień / stopnica '+Math.round(o.spanMm)+' mm':o.kind==='panel'?'Panel / wypełnienie '+Math.round(o.spanMm)+' mm':'Adnotacja';if(o.kind==='note')continue;if(['plate','wall','under','hinge'].includes(o.kind)){const dim=detailDims(o);key+=' '+o.plateThicknessMm+'mm | '+dim.holes.map(p=>p.x+','+p.y).join(';')+' | strona '+o.face;}cnt[key]=(cnt[key]||0)+(o.id===d.flight?.beamId?d.flight.stringers:1);}const rails=stairRails(d,s.lengthMm);return [...(rails?[
+function bom(raw){const d=normalize(raw),s=summary(d),cnt={};for(let o of d.objects){if(o.kind==='panel'&&d.panelType==='Brak')continue;let key= o.kind==='post'?'Słupek '+d.postProfile: o.kind==='plate'?'Blaszka '+o.plateWidthMm+'×'+o.plateHeightMm+' '+o.face+' '+o.holeCount+'×Ø'+o.holeDiaMm:o.kind==='under'?'Wspornik od spodu '+o.projectionMm+'×'+o.dropMm+' / '+o.plateWidthMm+'×'+o.plateHeightMm+' '+o.holeCount+'×Ø'+o.holeDiaMm:o.kind==='wall'?'Mocowanie do ściany ('+o.face+') '+o.plateWidthMm+'×'+o.plateHeightMm+' '+o.holeCount+'×Ø'+o.holeDiaMm:o.kind==='support'?'Podpora dodatkowa':o.kind==='hinge'?'Zawias / mocowanie bramy':o.kind==='beam'?'Belka '+o.profile+' '+Math.round(Math.hypot(o.spanMm,o.riseMm))+' mm':o.kind==='brace'?'Stężenie '+o.profile+' '+Math.round(Math.hypot(o.spanMm,o.riseMm))+' mm':o.kind==='step'?'Stopień / stopnica '+Math.round(o.spanMm)+' mm':o.kind==='panel'?'Panel / wypełnienie '+Math.round(o.spanMm)+' mm':'Adnotacja';if(o.kind==='note')continue;if(['plate','wall','under','hinge'].includes(o.kind)){const dim=detailDims(o);key+=' '+o.plateThicknessMm+'mm | '+dim.holes.map(p=>p.x+','+p.y).join(';')+' | strona '+o.face;}cnt[key]=(cnt[key]||0)+(o.id===d.flight?.beamId?d.flight.stringers:1);}const rails=stairRails(d,s.lengthMm),bars=barLayout(d);return [
+ ...(bars?.total?[{name:d.panelType+' '+bars.profile,qty:bars.total*d.quantity,unit:'szt.',lengthMm:null,remark:rnd(bars.totalMm*d.quantity/1000,3)+' m razem'}]:[]),...(rails?[
  {name:'Poręcz biegu '+d.flight.railProfile,qty:rails.sides*d.quantity,unit:'szt.',lengthMm:rails.span,remark:'Bez podestu'},
  {name:'Słupek poręczy '+d.flight.railPostProfile,qty:rails.sides*rails.stations.length*d.quantity,unit:'szt.',lengthMm:rails.height,remark:'Osie poglądowe'}
- ]:[]),...(hasRails(d)?[{name:'Profil górny '+d.topRail,qty:d.quantity,unit:'odc.',lengthMm:s.lengthMm,remark:'Całość z podziałem na odcinki'}]:[]),...(hasRails(d)&&d.bottomRail!=='Brak'?[{name:'Profil dolny '+d.bottomRail,qty:d.quantity,unit:'odc.',lengthMm:s.lengthMm,remark:'Całość z podziałem na odcinki'}]:[]),...d.extraProfiles.filter(p=>p.toMm>p.fromMm).map(p=>({name:'Dodatkowy profil górny '+p.profile+' — '+p.label,qty:d.quantity,unit:'odc.',lengthMm:Math.round(p.toMm-p.fromMm),remark:'Odstęp pionowy '+p.gapMm+' mm / odsunięcie boczne '+p.sideMm+' mm'})),...Object.entries(cnt).map(([name,qty])=>({name,qty:qty*d.quantity,unit:'szt.',lengthMm:null,remark:''})),...(d.panelType==='Brak'?[]:[{name:d.panelType+' '+d.panelThicknessMm+' mm',qty:rnd(s.panelM2*d.quantity,3),unit:'m²',lengthMm:null,remark:'Rozkrój płyt do osobnej optymalizacji'}])];}
+ ]:[]),...(hasRails(d)?[{name:'Profil górny '+d.topRail,qty:d.quantity,unit:'odc.',lengthMm:s.lengthMm,remark:'Całość z podziałem na odcinki'}]:[]),...(hasRails(d)&&d.bottomRail!=='Brak'?[{name:'Profil dolny '+d.bottomRail,qty:d.quantity,unit:'odc.',lengthMm:s.lengthMm,remark:'Całość z podziałem na odcinki'}]:[]),...d.extraProfiles.filter(p=>p.toMm>p.fromMm).map(p=>({name:'Dodatkowy profil górny '+p.profile+' — '+p.label,qty:d.quantity,unit:'odc.',lengthMm:Math.round(p.toMm-p.fromMm),remark:'Odstęp pionowy '+p.gapMm+' mm / odsunięcie boczne '+p.sideMm+' mm'})),...Object.entries(cnt).map(([name,qty])=>({name,qty:qty*d.quantity,unit:'szt.',lengthMm:null,remark:''})),...(d.panelType==='Brak'||bars?[]:[{name:d.panelType+' '+d.panelThicknessMm+' mm',qty:rnd(s.panelM2*d.quantity,3),unit:'m²',lengthMm:null,remark:'Rozkrój płyt do osobnej optymalizacji'}])];}
 function detailDims(o){
  const obj=o||{kind:'plate',plateWidthMm:120,plateHeightMm:25,holeDiaMm:10,holeCount:2};
  const w=clamp(obj.plateWidthMm,10,1000,120),h=clamp(obj.plateHeightMm,10,1000,25),holeCount=Math.floor(clamp(obj.holeCount,0,16,2)),dia=clamp(obj.holeDiaMm,0,120,10),edge=Math.max(0,Math.min(clamp(obj.holeEdgeMm,0,300,10),w/2-dia/2,h/2-dia/2));
@@ -89,7 +131,8 @@ function snapToReference(raw,x,z,{radiusMm=75,enabled=true,axis='both',excludeKi
 }
 function fabricationPlan(raw){const d=normalize(raw),L=length(d),positions=d.objects.filter(o=>o.kind==='post').map(o=>({id:o.id,label:o.label,xMm:o.xMm})).sort((a,b)=>a.xMm-b.xMm),mounts=d.objects.filter(o=>['plate','under','wall','hinge','support'].includes(o.kind)).map(o=>({id:o.id,kind:o.kind,label:o.label,profile:o.profile,xMm:o.xMm,zMm:o.zMm,face:o.face,rotationDeg:o.rotationDeg,yawDeg:o.yawDeg,widthMm:o.plateWidthMm,heightMm:o.plateHeightMm,holeDiaMm:o.holeDiaMm,holeCount:o.holeCount,holePattern:o.holePattern,holeEdgeMm:o.holeEdgeMm,projectionMm:o.projectionMm,dropMm:o.dropMm,plateThicknessMm:o.plateThicknessMm,sideOffsetMm:o.sideOffsetMm,mountTo:o.mountTo,assemblyId:o.assemblyId,assemblySide:o.assemblySide,holes:detailDims(o).holes}));
  const flight=d.flight?stairParams(d):null;
- const pieces=[],rails=stairRails(d,L);
+ const pieces=[],rails=stairRails(d,L),bars=barLayout(d);
+ if(bars)for(const b of bars.bays)if(b.count)pieces.push({label:d.panelType+' '+b.label,profile:bars.profile,lengthMm:b.lengthMm,count:b.count});
  if(rails){
   pieces.push({label:'Poręcz biegu bez podestu',profile:d.flight.railProfile||'Do ustalenia',lengthMm:rails.span,count:rails.sides});
   pieces.push({label:'Słupek poręczy biegu',profile:d.flight.railPostProfile||'Do ustalenia',lengthMm:rails.height,count:rails.sides*rails.stations.length});
@@ -104,7 +147,7 @@ function fabricationPlan(raw){const d=normalize(raw),L=length(d),positions=d.obj
  for(const o of d.objects.filter(o=>o.kind==='support'))pieces.push({label:o.label+' · profil wspornika',profile:o.profile||d.postProfile,lengthMm:o.dropMm});
  return {schema:1,project:d.name,revision:d.revision,quantity:d.quantity,productType:d.productType,segments:d.segments.map(s=>({...s})),lengthMm:L,heightMm:d.heightMm,positions,mounts,extraProfiles:d.extraProfiles.map(p=>({...p})),pieces,bom:bom(d),warnings:validate(d),note:'Geometria koncepcyjna. Sprawdź tolerancje, obciążenia, materiał, kotwy, połączenia i pomiar przed wydaniem na produkcję.'};
 }
-function toDXF(raw){const d=normalize(raw),s=summary(d),lines=['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','0','ENDSEC','0','SECTION','2','ENTITIES'];const line=(x1,y1,x2,y2,layer)=>{lines.push('0','LINE','8',layer,'10',String(rnd(x1,3)),'20',String(rnd(y1,3)),'30','0','11',String(rnd(x2,3)),'21',String(rnd(y2,3)),'31','0')};const circ=(x,y,r,layer)=>lines.push('0','CIRCLE','8',layer,'10',String(rnd(x,3)),'20',String(rnd(y,3)),'30','0','40',String(rnd(r,3)));const rect=(x,y,w,h,layer)=>{line(x,y,x+w,y,layer);line(x+w,y,x+w,y+h,layer);line(x+w,y+h,x,y+h,layer);line(x,y+h,x,y,layer)};if(hasRails(d)){line(0,d.heightMm,s.lengthMm,d.heightMm,'FRONT_RAILS');if(d.bottomRail!=='Brak')line(0,60,s.lengthMm,60,'FRONT_RAILS');}for(let o of d.objects){if(o.kind==='post')rect(o.xMm-profileSection(d.postProfile).a/2,0,profileSection(d.postProfile).a,d.heightMm,'POSTS');if(['plate','wall','under','hinge'].includes(o.kind)){const dt=detailDims(o);const layer=o.kind==='hinge'?'HINGES':o.kind==='wall'?'MOUNTS_WALL':o.kind==='under'?'MOUNTS_UNDERSIDE':'MOUNTS_PLATES';const shape=mountPoints2D(o);for(let i=0;i<4;i++){const a=shape.corners[i],b=shape.corners[(i+1)%4];line(a.x,a.z,b.x,b.z,layer);}for(const hole of shape.holes)circ(hole.x,hole.z,dt.dia/2,'HOLES');if(o.kind==='under'){line(o.xMm,o.zMm,o.xMm,o.zMm-o.dropMm,'SUPPORTS');line(o.xMm,o.zMm-o.dropMm,o.xMm+o.projectionMm,o.zMm-o.dropMm,'SUPPORTS');}}if(o.kind==='support')line(o.xMm,o.zMm,o.xMm,o.zMm-o.dropMm,'SUPPORTS');if(['beam','brace','step'].includes(o.kind))line(o.xMm,o.zMm,o.xMm+o.spanMm,o.zMm+o.riseMm,o.kind.toUpperCase()+'S');if(o.kind==='panel'&&d.panelType!=='Brak')rect(o.xMm,o.zMm,Math.max(1,o.spanMm),Math.max(1,o.riseMm||300),'PANELS');}for(const p of d.extraProfiles){if(p.toMm<=p.fromMm)continue;const z=extraProfileHeight(d,p);line(p.fromMm,z,p.toMm,z,'EXTRA_TOP_PROFILES');}const pts=pathPoints(d);for(let i=0;i<pts.length-1;i++)line(pts[i][0],pts[i][1]-2400,pts[i+1][0],pts[i+1][1]-2400,'PLAN');lines.push('0','ENDSEC','0','EOF');return lines.join('\n')+'\n';}
+function toDXF(raw){const d=normalize(raw),s=summary(d),lines=['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','0','ENDSEC','0','SECTION','2','ENTITIES'];const line=(x1,y1,x2,y2,layer)=>{lines.push('0','LINE','8',layer,'10',String(rnd(x1,3)),'20',String(rnd(y1,3)),'30','0','11',String(rnd(x2,3)),'21',String(rnd(y2,3)),'31','0')};const circ=(x,y,r,layer)=>lines.push('0','CIRCLE','8',layer,'10',String(rnd(x,3)),'20',String(rnd(y,3)),'30','0','40',String(rnd(r,3)));const rect=(x,y,w,h,layer)=>{line(x,y,x+w,y,layer);line(x+w,y,x+w,y+h,layer);line(x+w,y+h,x,y+h,layer);line(x,y+h,x,y,layer)};if(hasRails(d)){line(0,d.heightMm,s.lengthMm,d.heightMm,'FRONT_RAILS');if(d.bottomRail!=='Brak')line(0,60,s.lengthMm,60,'FRONT_RAILS');}for(let o of d.objects){if(o.kind==='post')rect(o.xMm-profileSection(d.postProfile).a/2,0,profileSection(d.postProfile).a,d.heightMm,'POSTS');if(['plate','wall','under','hinge'].includes(o.kind)){const dt=detailDims(o);const layer=o.kind==='hinge'?'HINGES':o.kind==='wall'?'MOUNTS_WALL':o.kind==='under'?'MOUNTS_UNDERSIDE':'MOUNTS_PLATES';const shape=mountPoints2D(o);for(let i=0;i<4;i++){const a=shape.corners[i],b=shape.corners[(i+1)%4];line(a.x,a.z,b.x,b.z,layer);}for(const hole of shape.holes)circ(hole.x,hole.z,dt.dia/2,'HOLES');if(o.kind==='under'){line(o.xMm,o.zMm,o.xMm,o.zMm-o.dropMm,'SUPPORTS');line(o.xMm,o.zMm-o.dropMm,o.xMm+o.projectionMm,o.zMm-o.dropMm,'SUPPORTS');}}if(o.kind==='support')line(o.xMm,o.zMm,o.xMm,o.zMm-o.dropMm,'SUPPORTS');if(['beam','brace','step'].includes(o.kind))line(o.xMm,o.zMm,o.xMm+o.spanMm,o.zMm+o.riseMm,o.kind.toUpperCase()+'S');if(o.kind==='panel'&&d.panelType!=='Brak')rect(o.xMm,o.zMm,Math.max(1,o.spanMm),Math.max(1,o.riseMm||300),'PANELS');}for(const p of d.extraProfiles){if(p.toMm<=p.fromMm)continue;const z=extraProfileHeight(d,p);line(p.fromMm,z,p.toMm,z,'EXTRA_TOP_PROFILES');}eachBar(barLayout(d),(x,z,u,v)=>line(x,z,u,v,'INFILL'));const pts=pathPoints(d);for(let i=0;i<pts.length-1;i++)line(pts[i][0],pts[i][1]-2400,pts[i+1][0],pts[i+1][1]-2400,'PLAN');lines.push('0','ENDSEC','0','EOF');return lines.join('\n')+'\n';}
 function duplicateObjects(raw,ids,dx=100,dz=0){
  const d=normalize(raw),wanted=new Set(Array.isArray(ids)?ids:[ids]),existing=new Set(d.objects.map(x=>x.id));
  const copied=[];let seq=1,L=length(d);
@@ -155,7 +198,7 @@ function sceneFrom(raw){
  const d=normalize(raw),segments=d.segments,L=segments.reduce((a,x)=>a+x.lengthMm,0);
  const scene={lines:[],plates:[],panels:[],anchors:[]};
  const pt=(station,z=0,side=0)=>{
-  const v=atStation(d,station),sec=stationSection(station),a=sec.angleDeg*Math.PI/180;
+  const v=pointAt(segments,station),sec=stationSection(station),a=sec.angleDeg*Math.PI/180;
   return [(v[0]-Math.sin(a)*side)/1000,(v[1]+Math.cos(a)*side)/1000,z/1000];
  };
  function stationSection(x){let at=0;for(const s of segments){if(x<=at+s.lengthMm+1e-7)return s;at+=s.lengthMm;}return segments[segments.length-1]||{angleDeg:0};}
@@ -164,7 +207,9 @@ function sceneFrom(raw){
  }
  const linear=['railing','fence','screen','custom'].includes(d.productType);
  if(linear){const upper=d.heightMm-profileSection(d.topRail).b/2;run(0,L,upper,upper,'accent',0,d.topRail);if(d.bottomRail!=='Brak')run(0,L,60,60,'beam',0,d.bottomRail);
-   if(d.panelType!=='Brak'&&!d.objects.some(o=>o.kind==='panel')){
+   const bars=barLayout(d);
+   if(bars)eachBar(bars,(a,b,c,e)=>scene.lines.push({a:pt(a,b),b:pt(c,e),kind:'infill',profile:bars.profile}));
+   else if(d.panelType!=='Brak'&&!d.objects.some(o=>o.kind==='panel')){
     const posts=d.objects.filter(o=>o.kind==='post').slice().sort((a,b)=>a.xMm-b.xMm),edge=profileSection(d.postProfile).a/2;
     for(let i=1;i<posts.length;i++){const from=posts[i-1].xMm+edge,to=posts[i].xMm-edge;let position=0;for(const seg of segments){const a=Math.max(position,from),b=Math.min(position+seg.lengthMm,to);if(b>a+1e-7){scene.panels.push({a:pt(a,60),b:pt(b,60),h:Math.max(.1,(d.heightMm-60-profileSection(d.topRail).b)/1000),kind:d.panelType.toLowerCase().includes('szk')?'glass':'sheet'});}position+=seg.lengthMm;}}
    }
@@ -358,6 +403,11 @@ function applyItem(raw,it){
   const changed=segments.length!==d.segments.length||segments.some((v,i)=>Math.abs(v.lengthMm-d.segments[i].lengthMm)>.0001||v.angleDeg!==d.segments[i].angleDeg);
   if(changed||Math.abs(spacingMm-d.postIntervalMm)>.001)d=arrangePosts(d,{segments,spacingMm});
   d.heightMm=rnd(it.height*10,3);d.topRail=it.topProfile||d.topRail;d.bottomRail=it.bottomProfile||d.bottomRail;d.postProfile=it.postProfile||d.postProfile;
+  if(it.infill==='bars'||it.infill==='hbars'){
+   if(it.infill==='bars'&&(+it.infillSpacing<30||+it.infillSpacing>10000))throw Error('Rozstaw osi prętów od 30 do 10 000 mm.');
+   if(it.infill==='hbars'&&(!Number.isInteger(+it.hbarCount)||+it.hbarCount<1||+it.hbarCount>100))throw Error('Liczba rygli od 1 do 100.');
+   d.infillSpacing=+it.infillSpacing||d.infillSpacing;d.hbarCount=+it.hbarCount||d.hbarCount;d.infillProfile=it.infillProfile||d.infillProfile;
+  }
   if(it.infill&&Object.hasOwn(infillNames,it.infill)&&it.infill!==infillKey(d.panelType)){
    if(it.infill==='none'&&d.objects.some(o=>o.kind==='panel'))throw Error('Usuń ręczne panele w Studiu przed wyłączeniem wypełnienia.');
    d=setInfill(d,infillNames[it.infill]);
@@ -390,6 +440,9 @@ function drawingConflicts(item,raw){
   for(const [key,field] of [['topProfile','topRail'],['bottomProfile','bottomRail'],['postProfile','postProfile']]){
    if(item[key]&&item[key]!==d[field])issues.push(({topProfile:'Profil górny',bottomProfile:'Profil dolny',postProfile:'Profil słupków'})[key]);
   }
+  if(item.infill==='bars'&&item.infillSpacing!=null&&!same(item.infillSpacing,d.infillSpacing))issues.push('Rozstaw prętów');
+  if(item.infill==='hbars'&&item.hbarCount!=null&&+item.hbarCount!==d.hbarCount)issues.push('Liczba rygli');
+  if(['bars','hbars'].includes(item.infill)&&item.infillProfile&&item.infillProfile!==d.infillProfile)issues.push('Profil wypełnienia');
   if(item.postSpacing!=null&&!same(item.postSpacing*10,d.postIntervalMm))issues.push('Rozstaw słupków');
   if(item.infill&&((item.infill==='none')!==(d.panelType==='Brak')||infillKey(d.panelType)&&item.infill!==infillKey(d.panelType)))issues.push('Wypełnienie');
  }else{
@@ -470,7 +523,10 @@ function workshopPacket(raw,item){
   }
   const plate=numbers.get(key);m.detail=plate.mark;plate.uses.push(m.mark);
  });
- if(hasRails(d)&&d.panelType!=='Brak'&&!d.objects.some(o=>o.kind==='panel')){
+ const bars=barLayout(d);
+ if(bars){
+  table(d.panelType+' • osie w polach, bez luzów montażowych',['Pole','Przekrój','L / szt.','Szt. w polu',bars.vertical?'Pierwsza oś X':'Pierwsza oś Z','Rozstaw osi','Szt. razem'],bars.bays.map(b=>[b.label,bars.profile,b.lengthMm,b.count,b.count?fmt(b.start):'—',b.count>1?fmt(b.pitch):'—',b.count*d.quantity]));
+ }else if(hasRails(d)&&d.panelType!=='Brak'&&!d.objects.some(o=>o.kind==='panel')){
   const half=profileSection(d.postProfile).a/2,panels=[];
   for(let i=1;i<p.positions.length;i++){
    let at=0;
@@ -558,6 +614,7 @@ function sheetView(packet,view,plate){
   if(hasRails(d)){
    add(0,H,L,H);add(0,H-profileSection(d.topRail).b,L,H-profileSection(d.topRail).b);
    if(d.bottomRail!=='Brak')add(0,60,L,60);
+   eachBar(barLayout(d),(x,z,u,v)=>add(x,z,u,v,2));
   }
   for(const o of d.objects){
    const x=o.xMm,z=o.zMm;
@@ -747,5 +804,5 @@ function rebuildStairs(raw,input){
  return normalize(d);
 }
 
-return {stairRails,infillNames,infillKey,applyItem,railPlan,arrangePosts,stairDimensions,rebuildStairs,stairParams,productView,sheetView,workshopPacket,drawingConflicts,MOUNT_PRESETS,insertMountPreset,makeBilateralPlates,setInfill,insertUndersideBracket,PRODUCT_TYPES,productPreset,base,normalize,rotate2,mountPoints2D,referencePoints,snapToReference,fabricationPlan,length,pathPoints,atStation,profileSection,extraProfileHeight,sceneFrom,summary,validate,bom,detailDims,toDXF,duplicateObjects,repeatObjects,transformObjects,esc,rnd};
+return {barLayout,eachBar,stairRails,infillNames,infillKey,applyItem,railPlan,arrangePosts,stairDimensions,rebuildStairs,stairParams,productView,sheetView,workshopPacket,drawingConflicts,MOUNT_PRESETS,insertMountPreset,makeBilateralPlates,setInfill,insertUndersideBracket,PRODUCT_TYPES,productPreset,base,normalize,rotate2,mountPoints2D,referencePoints,snapToReference,fabricationPlan,length,pathPoints,atStation,profileSection,extraProfileHeight,sceneFrom,summary,validate,bom,detailDims,toDXF,duplicateObjects,repeatObjects,transformObjects,esc,rnd};
 });

@@ -608,3 +608,37 @@ test('reconciliation keeps mount coordinates and avoids accidental shortening or
  stair.objects.find((o:any)=>o.kind==='step').zMm+=5;
  assert.throws(()=>C.applyItem(stair,item));
 });
+
+test('three 960 mm openings have 27 vertical bars, not a solid panel or a duplicate at each post',()=>{
+ const d=C.setInfill(C.arrangePosts(C.productPreset('railing',{heightMm:1050,lengthMm:3000,quantity:2}),{spacingMm:1000}),'Pręty pionowe');
+ const layout=C.barLayout(d);
+ assert.equal(layout.total,27);assert.equal(layout.bays.length,3);
+ assert.deepEqual([...layout.bays.map((b:any)=>b.count)],[9,9,9]);
+ assert.equal(layout.bays[0].pitch,96);
+ assert.equal(layout.bays[0].start,116);
+ assert.equal(layout.totalMm,25650);
+ assert.equal(C.sceneFrom(d).panels.length,0);
+ assert.equal(C.sceneFrom(d).lines.filter((l:any)=>l.kind==='infill').length,27);
+ assert.equal(C.summary(d).panelM2,0);
+ assert.equal(C.bom(d).find((row:any)=>row.name.startsWith('Pręty')).qty,54);
+ assert.equal(C.toDXF(d).split('\nINFILL\n').length-1,27);
+ const packet=C.workshopPacket(d),schedule=packet.tables.find((t:any)=>t.title.startsWith('Pręty'));
+ assert.deepEqual([...schedule.rows[0]],['P1–P2','20x20x2',950,9,116,96,18]);
+ const pdf=Buffer.from(steelAttachments(contact,{state:{items:[{type:'railing',qty:2}],detailSheets:[{itemIndex:0,drawing:d}]}},'QA-BARS')[0].content,'base64').toString('ascii');
+ assert.ok(pdf.includes('osie w polach')&&pdf.includes('20x20x2'));
+ assert.equal(C.barLayout(C.setInfill(d,'Szkło')),null);
+ assert.equal(C.barLayout(C.setInfill(d,'Brak')),null);
+});
+test('horizontal rails use actual bay widths. Conflicting sizes or excessive density stay visible',()=>{
+ const d=C.setInfill(C.arrangePosts(C.productPreset('railing',{heightMm:1050}),{layout:'U',leftMm:850,frontMm:3200,rightMm:1020,spacingMm:900}),'Profile poziome');
+ d.hbarCount=4;
+ const layout=C.barLayout(d);
+ assert.equal(layout.total,28);
+ assert.equal(layout.totalMm,4*(5070-7*40));
+ assert.deepEqual([...layout.bays.map((b:any)=>b.lengthMm)],[810,760,760,760,760,470,470]);
+ assert.equal(C.sceneFrom(d).lines.filter((l:any)=>l.kind==='infill').length,28);
+ assert.equal(C.barLayout(C.setInfill(d,'Pręty pionowe')).total,44);
+ d.hbarCount=60;
+ assert.ok(C.validate(d).some((w:any)=>w.code==='BAR_CLEARANCE'));
+ assert.ok(C.drawingConflicts({type:'railing',infill:'hbars',hbarCount:4},d).length);
+});
