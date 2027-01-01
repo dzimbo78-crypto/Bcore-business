@@ -74,6 +74,11 @@ window.addEventListener("load",()=>{
       anchorsForPiece(current())!==exact.reduce((n,m)=>n+(m.kind==='support'?0:m.holes.length),0))
       throw Error("Mounting summary out of sync");
     if(!schedule.includes("17.5 / ")||!schedule.includes("Z1")||!schedule.includes("D1"))throw Error("CAD omitted in fixing CSV");
+    const checkQty=v16IntegrityAudit().checks.filter(r=>['ANCHOR-QTY','PLATE-QTY'].includes(r.name));
+    if(checkQty.length!==2||checkQty.some(r=>!r.ok))throw Error('CAD plate drilling failed quantity audit '+JSON.stringify(checkQty));
+    const drilled=allProductionParts().filter(p=>p.itemIndex===0&&p.category==='Blacha');
+    if(!drilled.length||drilled.reduce((n,p)=>n+p.totalQty*p.cadHolesPerPlate,0)!==anchorsForPiece(current())*current().qty)
+      throw Error('Wrong drilling count');
     const revision=currentProjectHash();
     const before=saved.objects[0].xMm;
     saved.objects[0].xMm+=1;
