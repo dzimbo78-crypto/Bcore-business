@@ -65,6 +65,10 @@ window.addEventListener("load",()=>{
        !saved.objects.some(o=>o.kind==="wall"&&o.rotationDeg===37&&o.yawDeg===25))
       throw Error("Cannot save extra top rail geometry | "+JSON.stringify({saved:!!saved,bracket:saved?.objects?.filter(x=>x.assemblyId).map(x=>({k:x.kind,group:x.assemblyId})).slice(-10),panel:saved?.panelType,panels:saved?.objects?.filter(x=>x.kind==="panel").length,gap:saved?.extraProfiles?.[0]?.gapMm,infill:state.items[0].infill,wall:saved?.objects?.filter(x=>x.kind==="wall").map(x=>({r:x.rotationDeg,y:x.yawDeg})),dialog:document.getElementById("bcDetailerDialog")?.open}));
     const sketchGeometry=SVDetailCore.sceneFrom(saved);
+    const emailFile=decodeSteelProject(JSON.stringify({reference:"BCS-QA",design:JSON.parse(v15ProjectJson())}));
+    if(!emailFile.state.detailSheets[0].drawing.objects.some(v=>v.holePoints?.[0]?.x===17.5))throw Error("E-mail project lost drawings on import");
+    const schedule=v15AllMountCsv();
+    if(!schedule.includes("17.5 / ")||!schedule.includes("Z1")||!schedule.includes("D1"))throw Error("CAD omitted in fixing CSV");
     const revision=currentProjectHash();
     const before=saved.objects[0].xMm;
     saved.objects[0].xMm+=1;

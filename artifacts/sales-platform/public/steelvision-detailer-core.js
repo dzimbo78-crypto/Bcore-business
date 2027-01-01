@@ -406,6 +406,10 @@ function sheetView(packet,view,plate){
   for(const [a,b] of [[x,y],[u,v]])line(a-5,b-5,a+5,b+5,1);
   label((x+u)/2+(x===u?56:0),(y+v)/2+(y===v?-22:0),t);
  };
+ if(view==='plan'&&d.productType==='stairs'&&d.flight){
+  const f=d.flight;
+  return productView({type:'stairs',stairSteps:f.steps,stairRun:f.runMm/10,stairRise:f.riseMm/10,stairWidth:f.widthMm/10});
+ }
  if(plate){
   const m=plate.mount,S=Math.min(740/m.widthMm,260/m.heightMm),w=S*m.widthMm,h=S*m.heightMm,x=460-w/2,y=212-h/2;
   for(const j of [0,1]){line(x,y+h*j,x+w,y+h*j);line(x+w*j,y,x+w*j,y+h);line(x+w*j,y-33,x+w*j,y,2);line(x+w,y+h*j,x+w+33,y+h*j,2)}

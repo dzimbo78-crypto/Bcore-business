@@ -1404,9 +1404,9 @@ function renderSegments(){
  arr.forEach((s,i)=>{
    const last=i===arr.length-1,r=document.createElement("div");r.className="segRow";
    const jointOptions=["Spawane","Skręcane","Osobne / dylatacja","Brak / nieustalone"].map(v=>`<option ${s.jointType===v?"selected":""}>${v}</option>`).join("");
-   r.innerHTML=`<input data-i="${i}" data-k="name" value="${s.name}">
-     <input data-i="${i}" data-k="length" type="number" min="0" step="0.01" value="${s.length}">
-     <input data-i="${i}" data-k="angle" type="number" step="1" value="${s.angle}">
+   r.innerHTML=`<input data-i="${i}" data-k="name" value="${escHtml(s.name)}">
+     <input data-i="${i}" data-k="length" type="number" min="0" step="0.001" value="${Number(s.length)}">
+     <input data-i="${i}" data-k="angle" type="number" step="0.1" value="${Number(s.angle)}">
      ${last?`<select disabled><option>Koniec</option></select>`:`<select data-i="${i}" data-k="jointType">${jointOptions}</select>`}
      <input data-i="${i}" data-k="jointGap" type="number" min="0" step="0.5" value="${+s.jointGap||0}" ${last?"disabled":""}>
      <button class="danger" data-del="${i}">×</button>`;
@@ -2235,7 +2235,31 @@ function updateAll(){
 
 $("#copyOrder").onclick=async()=>{const t=orderText();try{await navigator.clipboard.writeText(t);alert("Pełne zamówienie skopiowane.");}catch(e){alert(t)}};
 $("#exportBtn").onclick=()=>{saveForm();const project={};projectIds.forEach(id=>project[id]=$("#"+id).value);const d={version:"18.0",project,state};const blob=new Blob([JSON.stringify(d,null,2)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=(project.projectRef||"steelvision_project")+".json";a.click();URL.revokeObjectURL(a.href)};
-$("#importInput").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());state=d.state;migrateState();projectIds.forEach(id=>{$("#"+id).value=d.project?.[id]||""});loadForm();setStep(state.step||1);updateAll()}catch(err){alert("Nie udało się wczytać projektu.")}};
+function decodeSteelProject(json){
+ const raw=JSON.parse(json),d=raw?.design?.state?raw.design:raw;
+ const next=d?.state;
+ if(!Array.isArray(next?.items)||!next.items.length||next.items.length>60||
+    next.items.some(it=>!it||!products.some(p=>p.id===it.type)))throw Error('Niepoprawne pozycje');
+ if(next.detailSheets!=null&&(!Array.isArray(next.detailSheets)||next.detailSheets.some(e=>
+    !e?.drawing||!Number.isInteger(e.itemIndex)||!next.items[e.itemIndex]||!Array.isArray(e.drawing.segments))))throw Error('Niepoprawne rysunki');
+ if(!Number.isInteger(next.selected)||!next.items[next.selected])next.selected=0;
+ if(!Number.isInteger(next.step)||next.step<1||next.step>6)next.step=1;
+ if(raw!==d){next.releasedHash=null;next.releasedRevision=null}
+ return d;
+}
+$("#importInput").onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ const old=state,fields=packProjectMeta();
+ try{
+  const d=decodeSteelProject(await f.text());
+  state=d.state;migrateState();
+  projectIds.forEach(id=>{$("#"+id).value=d.project?.[id]||""});
+  loadForm();setStep(state.step);updateAll();
+ }catch(err){
+  state=old;projectIds.forEach(id=>{$("#"+id).value=fields[id]||""});
+  loadForm();setStep(state.step||1);updateAll();alert("Nie udało się wczytać projektu. Zachowano bieżącą wersję.");
+ }finally{e.target.value=''}
+};
 $("#bomCsvBtn").onclick=()=>{const rows=[["Pozycja","Element","Specyfikacja","Długość_m","Ilość","Masa_kg","Powierzchnia_m2"]];state.items.forEach(it=>bomForItem(it).forEach(r=>rows.push([it.name,r.name,r.spec,r.length??"",r.count??"",r.mass!=null?r.mass.toFixed(2):"",r.area!=null?r.area.toFixed(3):""])));const csv=rows.map(r=>r.map(v=>`"${csvSafe(v).replaceAll('"','""')}"`).join(";")).join("\n");const blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="SteelVision_BOM.csv";a.click();URL.revokeObjectURL(a.href)};
 $("#mountCsvBtn").addEventListener("click",()=>{const it=current(),mounts=it.mountMode==="custom"?it.customMounts:generateAutoMountSchedule(it),rows=[["Nr","Segment","Pozycja_od_poczatku_mm","Plaszczyzna","Kotwa","Srednica","Glebokosc_mm","Blacha_W_mm","Blacha_H_mm","Blacha_T_mm","Otwory","Srednica_otworu_mm","Typ_otworu","Offset_X_mm","Offset_Y_mm"]];mounts.forEach((m,i)=>{const s=effectiveMountSpec(it,m),seg=(it.segments||[])[+m.segment||0];rows.push([i+1,seg?.name||(+m.segment+1),mountPositionMm(it,m),mountSurfaceLabel(m.surface),s.anchorType,s.anchorDia,s.embedDepth,s.plateW,s.plateH,s.plateT,s.holeCount,s.holeDia,s.holeType,s.holeOffsetX,s.holeOffsetY])});const csv=rows.map(r=>r.map(v=>`"${csvSafe(v).replaceAll('"','""')}"`).join(";")).join("\n"),blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="SteelVision_mocowania.csv";a.click();URL.revokeObjectURL(a.href)});
 
@@ -2816,8 +2840,26 @@ function v15SafeFileName(){const p=packProjectMeta();return (p.projectRef||p.pro
 function v15ExportSettings(){return {kind:document.getElementById('v15DocType').value,lang:document.getElementById('v15DocLang').value,paper:document.getElementById('v15Paper').value}}
 function v15DownloadDoc(){const s=v15ExportSettings(),file=v15SafeFileName()+'_'+s.kind+'_REV_'+(packProjectMeta().revisionCode||'A')+'.html';downloadTextFile(file,v15DocumentHtml(s.kind,s.lang,s.paper),'text/html;charset=utf-8')}
 function v15Preview(){const s=v15ExportSettings(),w=window.open('','_blank');if(!w){v15DownloadDoc();alert('Preview blocked — HTML downloaded. Open the file and print to PDF.');return}w.document.open();w.document.write(v15DocumentHtml(s.kind,s.lang,s.paper));w.document.close();w.focus()}
-function v15Csv(rows){return '\ufeff'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\n')}
-function v15AllMountCsv(){const rows=[['Item','ID','Segment','Position_mm','Surface','Anchor','Diameter','Embed_mm','Plate_W','Plate_H','Plate_T','Hole_count','Hole_D','Hole_type']];state.items.forEach((it,i)=>mountScheduleForQa(it).forEach((m,j)=>{const s=effectiveMountSpec(it,m);rows.push([`${i+1}: ${it.name}`,`M${j+1}`,(it.segments||[])[m.segment]?.name||m.segment,mountPositionMm(it,m),mountSurfaceLabel(m.surface),s.anchorType,s.anchorDia,s.embedDepth,s.plateW,s.plateH,s.plateT,s.holeCount,s.holeDia,s.holeType])}));return v15Csv(rows)}
+function v15Csv(rows){rows=rows.map(row=>row.map(v=>typeof v==='string'&&/^\s*[=+@-]/.test(v)?"'"+v:v));return '\ufeff'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\n')}
+function v15AllMountCsv(){
+ const rows=[['Item','ID','Segment','Position_mm','Surface','Anchor','Diameter','Embed_mm','Plate_W','Plate_H','Plate_T','Hole_count','Hole_D','Hole_type','Z_mm','Side_mm','Rotation_deg','Yaw_deg','Group','Detail','Hole_axes_X_from_left_Y_from_bottom_mm','Quantity','Profile','Drop_mm','Projection_mm']];
+ state.items.forEach((it,i)=>{
+  const d=savedCad(it),name=(i+1)+': '+it.name;
+  if(d&&window.SVDetailCore){
+   const {p}=window.SVDetailCore.workshopPacket(d);
+   for(const m of p.mounts){
+    const support=m.kind==='support';
+    rows.push([name,m.mark,'CAD',m.xMm,m.face,m.mountTo,'','',support?'':m.widthMm,support?'':m.heightMm,support?'':m.plateThicknessMm,
+     support?0:m.holes.length,support?'':m.holeDiaMm,support?'':m.holes.length&&d.objects.find(o=>o.id===m.id)?.holePoints?.length?'custom':m.holePattern,
+     m.zMm,m.sideOffsetMm,m.rotationDeg,m.yawDeg,m.group||'',m.detail||'',support?'':m.holes.map(pt=>pt.x+' / '+SVDetailCore.rnd(m.heightMm-pt.y,3)).join(' | '),it.qty,support?m.profile:'',support||m.kind==='under'?m.dropMm:'',m.kind==='under'?m.projectionMm:'']);
+   }
+  }else mountScheduleForQa(it).forEach((m,j)=>{
+    const s=effectiveMountSpec(it,m);
+    rows.push([name,'M'+(j+1),(it.segments||[])[m.segment]?.name||m.segment,mountPositionMm(it,m),mountSurfaceLabel(m.surface),s.anchorType,s.anchorDia,s.embedDepth,s.plateW,s.plateH,s.plateT,s.holeCount,s.holeDia,s.holeType,'','','','','','','',it.qty,'','','']);
+  });
+ });
+ return v15Csv(rows);
+}
 function v15AllQaCsv(){const rows=[['Item','Severity','Code','Category','Description','Suggested_action']];state.items.forEach((it,i)=>validateItem(it).forEach(x=>rows.push([`${i+1}: ${it.name}`,x.sev,x.code,x.cat,x.msg,x.fix])));return v15Csv(rows)}
 function v15ProjectJson(){const project={};projectIds.forEach(id=>project[id]=document.getElementById(id)?.value||'');return JSON.stringify({version:'18.0',project,state},null,2)}
 /* Offline ZIP: uncompressed entries with CRC32, no remote library and no file-size dependency. */
