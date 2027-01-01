@@ -69,7 +69,21 @@ function buildPlanSheets(design: ObjectMap): PlanSheet[] {
   return items.flatMap((entry, index): PlanSheet[] => {
     const item = obj(entry);
     const rawSegments = arr(item.segments);
-    if (!rawSegments.length || ["stairs","frame","platform"].includes(String(item.type))) return [];
+    const plan=studio.productView(item),elevation=studio.productView(item,true);
+    if(plan&&elevation)return [{title:"PLAN I ELEWACJA / "+(index+1)+" / "+take(item.type,22),
+      geometry:vectors(plan,355)+vectors(elevation,95),notes:[take(item.name,180),
+      "Rzut u góry, widok z boku lub przodu poniżej. Geometria nominalna w mm, bez skali."]}];
+    if(item.type==="custom"&&arr(item.customBeams).length){
+      const rows=arr(item.customBeams).map((beam,j)=>{
+        const objBeam=obj(beam),a=arr(objBeam.a).slice(0,3).map(Number),b=arr(objBeam.b).slice(0,3).map(Number);
+        if(a.length!==3||b.length!==3||![...a,...b].every(Number.isFinite))return "E"+(j+1)+" / błędne współrzędne";
+        const mm=(v:number)=>Number((1000*v).toFixed(3));
+        return "E"+(j+1)+" / "+take(objBeam.profile,60)+" / "+a.map(mm).join(", ")+" / "+b.map(mm).join(", ")+
+          " / L "+mm(Math.hypot(...a.map((v,k)=>v-b[k])))+" mm";
+      });
+      return [{title:"PROFILE 3D / "+(index+1),geometry:"",notes:["ID / profil / A (X,Y,Z) / B (X,Y,Z) / długość [mm]",...rows]}];
+    }
+    if (!rawSegments.length) return [];
     const points: number[][] = [[0,0]];
     const labels: string[] = [];
     for (const raw of rawSegments) {
@@ -157,7 +171,7 @@ function reportLines(contact: ObjectMap, design: ObjectMap, reference: string, g
   const lines = [
     "B-CORE | STEELVISION STUDIO - QUOTATION REPORT",
     "Reference: " + reference + " | Generated: " + generatedAt,
-    "STATUS: Concept / initial RFQ. NOT approved for construction or fabrication.",
+    "WERSJA ROBOCZA • projekt do wyceny. Przed wykonaniem wymagane sprawdzenie i zatwierdzenie.",
     "",
     "CONTACT", "Name: " + take(contact.name), "Email: " + take(contact.email),
     "Phone: " + take(contact.phone),
@@ -184,7 +198,7 @@ function reportLines(contact: ObjectMap, design: ObjectMap, reference: string, g
         ["frameL","frameW","frameH","platformL","platformW","platformH","gateOpening"].includes(field)?" m":"";
       if (item[field] !== undefined) lines.push("  " + field + ": " + take(item[field])+unit);
     }
-    if(!["stairs","frame","platform"].includes(String(item.type)))arr(item.segments).forEach((segment, j) => {
+    if(!["stairs","frame","platform","custom"].includes(String(item.type)))arr(item.segments).forEach((segment, j) => {
       const s = obj(segment);
       lines.push("  Segment " + (j + 1) + ": " + take(s.name) + " / " + take(s.length) +
         " m / angle " + take(s.angle) + " deg / joint " + take(s.jointType) +
@@ -193,7 +207,7 @@ function reportLines(contact: ObjectMap, design: ObjectMap, reference: string, g
   });
   const drawings = arr(state.detailSheets);
   if (drawings.length) {
-    lines.push("", "EDITABLE DETAILING SHEETS / DETALE BALUSTRAD");
+    lines.push("", "EDITABLE DETAILING SHEETS / RYSUNKI STUDIO");
     drawings.slice(0,60).forEach((entry,i) => {
       const v=obj(entry), d=obj(v.drawing), geometry=arr(d.segments);
       const amount=geometry.reduce<number>((n,x)=>n+Number(obj(x).lengthMm||0),0);
@@ -251,6 +265,7 @@ type Packet = {
 type View = {lines: Array<[number,number,number,number,number]>;
  circles:Array<[number,number,number]>;texts:Array<[number,number,string]>};
 const studio = (globalThis as typeof globalThis & {SVDetailCore:{
+ productView:(item:ObjectMap,front?:boolean)=>View|null;
  workshopPacket:(d:ObjectMap,item:ObjectMap)=>Packet;
  sheetView:(p:Packet,view:string,plate?:Plate)=>View;
 }}).SVDetailCore;
@@ -284,7 +299,7 @@ function schedulePages(packet:Packet, tag:string): PlanSheet[]{
     content.push("BT /F1 "+size+" Tf "+x.toFixed(2)+" "+baseline+" Td ("+pdfEscape(t)+") Tj ET");
   };
   function flush(){
-    if(content.length)sheets.push({title:"ZESTAWIENIA   /   "+take(packet.d.name,34)+tag,geometry:content.join("\n")+"\n",notes:[]});
+    if(content.length)sheets.push({title:"ZESTAWIENIA   /   "+take(packet.d.name,47)+tag,geometry:content.join("\n")+"\n",notes:[]});
     y=744;content=[];
   }
   for(const table of packet.tables){

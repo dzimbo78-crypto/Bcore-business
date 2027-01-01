@@ -138,9 +138,42 @@ window.addEventListener("load",async()=>{
 const automationContact="<script>\n(function(){\n  let submitted=false;\n  const check=()=>{\n    const form=document.getElementById(\"bcore-contact-form\");\n    if(!form)return;\n    const status=form.querySelector(\".bcore-form-message\");\n    if(status&&status.textContent.includes(\"BCS-QA0001\")){\n      if(!document.getElementById(\"bcore-qa-end-to-end-complete\")){\n        const badge=document.createElement(\"div\");\n        badge.id=\"bcore-qa-end-to-end-complete\";\n        badge.textContent=\"QUOTE SUCCESS\";\n        document.body.appendChild(badge);\n      }\n      return;\n    }\n    if(submitted)return;\n    const draft=sessionStorage.getItem(\"bcore-steelvision-draft\")||sessionStorage.getItem(\"bcore-steelvision-draft-idb\");\n    const message=form.querySelector(\'textarea[name=\"message\"]\');\n    if(!draft||!message)return;\n    if(message.value.length<10)message.value=\"QA SteelVision railing request 3.76 meters\";\n        form.querySelector('input[name=\"name\"]').value=\"QA Browser\";\n    form.querySelector('input[name=\"email\"]').value=\"qa@example.com\";\n    submitted=true;\n    form.requestSubmit();\n  };\n  window.addEventListener(\"DOMContentLoaded\",()=>{check();setInterval(check,150)});\n})();\n</script>";
 const fallbackInterceptor="<script>\n(function(){\nconst native=HTMLFormElement.prototype.submit;\nHTMLFormElement.prototype.submit=function(){\n if(String(this.action).startsWith('https://formsubmit.co/')){\n  const files=[...this.querySelectorAll('input[type=file]')];\n  if(files.length===3&&files.every(f=>f.files&&f.files.length===1&&f.files[0].size>0)){\n   const ok=document.createElement('div');ok.id='bcore-qa-native-multipart-ok';\n   ok.textContent='ALL 3 ATTACHMENTS PREPARED';document.body.append(ok);\n  }else document.body.dataset.qaFileError='wrong file input count';\n  return;\n }\n return native.call(this);\n};\nconst fetchOriginal=window.fetch.bind(window);\nwindow.fetch=(url,options)=>{\n if(String(url).startsWith('https://formsubmit.co/ajax/'))\n   return Promise.resolve(new Response(JSON.stringify({success:false,message:'QA simulated 403'}),{status:403,headers:{'Content-Type':'application/json'}}));\n return fetchOriginal(url,options);\n};\n})();\n</script>";
 
+// Chrome's --dump-dom can stall when a page navigates during virtual time.
+// Acknowledge the real DOM condition from the local QA page after navigation.
+let finishBrowserCheck=null;
+let activeRoute="";
+function completionProbe(){
+  const mode=JSON.stringify(activeRoute);
+  return `<script>
+   (()=>{
+     const route=${mode};
+     const done=()=>{
+       if(document.body.dataset.qaError)return true;
+       if(route.includes("categories"))return document.getElementById("bcore-qa-all-8-categories-passed");
+       if(route.includes("fallback"))return document.body.innerText.includes("BCS-QA0002");
+       if(route.includes("bcore_qa="))return document.getElementById("bcore-qa-end-to-end-complete");
+       if(route.includes("kontakt"))return document.querySelector("#bcore-contact-form input[name=email]");
+       return document.getElementById("bcoreSteelVisionV19Quote")&&document.getElementById("bcoreSteelVisionV19QuoteTop");
+     };
+     const started=Date.now();
+     const poll=setInterval(()=>{
+       if(!done()&&Date.now()-started<18000)return;
+       clearInterval(poll);
+       fetch("/qa-result",{method:"POST",body:document.documentElement.outerHTML});
+     },120);
+   })();
+  </script>`;
+}
+
 const server=createServer(async(req,res)=>{
   try {
     const u=new URL(req.url||"/","http://localhost");
+    if(req.method==="POST"&&u.pathname==="/qa-result"){
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      res.writeHead(204);res.end();
+      finishBrowserCheck?.(Buffer.concat(chunks).toString("utf8"));
+      return;
+    }
     if(req.method==="POST"&&u.pathname.startsWith("/qa-sheet/")){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);
       documents.set(u.pathname.split("/").pop(),Buffer.concat(chunks).toString("utf8"));
@@ -176,13 +209,13 @@ const server=createServer(async(req,res)=>{
     if(!info.isFile())throw Error("not found");
     res.writeHead(200,{"Content-Type":mime[path.extname(abs)]||"application/octet-stream"});
     const raw=await readFile(abs);
-    if(quoteMode && path.extname(abs)===".html" && (requested==="/bcore-cinematic.html"||requested==="/bcore-steelvision.html")){
-      const inject=requested==="/bcore-steelvision.html"?(u.searchParams.get("bcore_qa")==="detailer"?automationSteelDetailer:u.searchParams.get("bcore_qa")==="categories"?automationSteelCategories:automationSteel):
+    if(path.extname(abs)===".html" && (requested==="/bcore-cinematic.html"||requested==="/bcore-steelvision.html")){
+      const inject=!quoteMode?"":requested==="/bcore-steelvision.html"?(u.searchParams.get("bcore_qa")==="detailer"?automationSteelDetailer:u.searchParams.get("bcore_qa")==="categories"?automationSteelCategories:automationSteel):
         (fallbackMode?fallbackInterceptor:"")+automationContact;
       const original=raw.toString("utf8");
       const pos=original.lastIndexOf("</body>");
       if(pos<0)throw Error("HTML body closing tag missing");
-      res.end(original.slice(0,pos)+inject+original.slice(pos));
+      res.end(original.slice(0,pos)+inject+completionProbe()+original.slice(pos));
     }else res.end(raw);
   }catch{
     res.writeHead(404,{"Content-Type":"text/plain"});res.end("Not Found");
@@ -196,26 +229,23 @@ if(!browser){server.close();throw Error("Chrome or Chromium is required for real
 async function check(name,route,required){
   const profile=mkdtempSync(path.join(os.tmpdir(),"bcore-qa-"));
   try {
-    // An async child is essential here: spawnSync would block the Node HTTP
-    // server event loop and prevent Chrome from ever loading the page.
+    activeRoute=route;
     const output=await new Promise((resolve,reject)=>{
-      const child=spawn(browser,[
-        "--headless=new","--disable-gpu","--no-sandbox","--disable-dev-shm-usage",
-        "--disable-software-rasterizer","--no-first-run","--no-default-browser-check",
-        "--user-data-dir="+profile,"--virtual-time-budget=8000","--dump-dom",
-        "http://127.0.0.1:"+port+route,
-      ],{stdio:["ignore","pipe","pipe"]});
       let stdout="",stderr="";
-      const timer=setTimeout(()=>{child.kill("SIGKILL");reject(Error(name+" timed out. Chrome: "+stderr.slice(-600)))},60000);
-      child.stdout.on("data",chunk=>{
-        stdout+=chunk.toString();
-        if(stdout.length>24*1024*1024){child.kill();reject(Error("Chrome DOM too large"));}
-      });
-      child.stderr.on("data",chunk=>{stderr=(stderr+chunk.toString()).slice(-10000);});
+      const child=spawn(browser,[
+        "--headless=new","--disable-gpu","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking",
+        "--no-first-run","--no-default-browser-check","--user-data-dir="+profile,
+        "http://127.0.0.1:"+port+route
+      ],{stdio:["ignore","ignore","pipe"]});
+      const timer=setTimeout(()=>{child.kill("SIGKILL")},35000);
+      finishBrowserCheck=html=>{stdout=html;child.kill("SIGTERM")};
+      child.stderr.on("data",chunk=>{stderr=(stderr+chunk.toString()).slice(-900);});
       child.on("error",err=>{clearTimeout(timer);reject(err)});
-      child.on("close",status=>{clearTimeout(timer);resolve({stdout,stderr,status})});
+      child.on("close",()=>{clearTimeout(timer);finishBrowserCheck=null;
+        if(!stdout)reject(Error(name+" missing browser acknowledgement: "+stderr));
+        else resolve({stdout,stderr});
+      });
     });
-    if(output.error||output.status!==0)throw Error(name+" Chrome failed: "+String(output.error||output.stderr).slice(-1200));
     for(const token of required){
       if(!output.stdout.includes(token)){
         const formAt=output.stdout.indexOf('id="bcore-contact-form"');

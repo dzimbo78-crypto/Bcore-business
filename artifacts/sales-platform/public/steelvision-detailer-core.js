@@ -10,7 +10,7 @@ function base(){return {app:'steelvision-detailer',schema:3,productType:'railing
 {id:'p1',kind:'post',xMm:0,zMm:0,label:'Słupek pocz.'},{id:'p2',kind:'post',xMm:380,zMm:0,label:'Słupek 1'},
 ...Array.from({length:5},(_,i)=>({id:'p'+(i+3),kind:'post',xMm:380+(i+1)*857,zMm:0,label:'Słupek '+(i+2)})),
 {id:'p8',kind:'post',xMm:5520,zMm:0,label:'Słupek 7'},{id:'p9',kind:'post',xMm:5900,zMm:0,label:'Słupek końc.'},
-...Array.from({length:7},(_,i)=>({id:'m'+(i+1),kind:'under',xMm:380+i*857,zMm:0,label:'Wspornik '+(i+1),plateWidthMm:120,plateHeightMm:25,holeDiaMm:10,holeCount:2,projectionMm:440,dropMm:170,face:'front'})),
+...Array.from({length:7},(_,i)=>({id:'m'+(i+1),kind:'under',xMm:i===6?5520:380+i*857,zMm:0,label:'Wspornik '+(i+1),plateWidthMm:120,plateHeightMm:25,holeDiaMm:10,holeCount:2,projectionMm:440,dropMm:170,face:'front'})),
 ...Array.from({length:6},(_,i)=>({id:'c'+(i+1),kind:'plate',xMm:380+i*857+425,zMm:900,label:'Blaszka '+(i+1),plateWidthMm:60,plateHeightMm:25,holeDiaMm:10,holeCount:1,face:'front'})),
 {id:'w1',kind:'wall',xMm:0,zMm:900,label:'Ściana L',plateWidthMm:100,plateHeightMm:100,holeDiaMm:12,holeCount:4,face:'left'},
 {id:'w2',kind:'wall',xMm:5900,zMm:900,label:'Ściana P',plateWidthMm:100,plateHeightMm:100,holeDiaMm:12,holeCount:4,face:'right'}],notes:['Zmiana detalu: blaszka pojedyncza 60×25 mm, podwójna 120×25 mm, otwory Ø10 mm','Dodatkowe mocowania na środku tylko dużych pól','Lewy koniec: lokalne podniesienie o +40 mm — do potwierdzenia'],leftRaiseMm:40,engineeringApproved:false};}
@@ -315,6 +315,7 @@ function workshopPacket(raw,item){
  const warnings=p.warnings.filter(w=>w.level!=='info').map(w=>[w.level==='error'?'BŁĄD':'Uwaga',w.code,w.message]);
  if(item)for(const issue of drawingConflicts(item,d))warnings.unshift(['ROZBIEŻNOŚĆ','CAD',issue+' • porównaj z pozycją kalkulatora przed wykonaniem']);
  for(const o of d.objects)if(o.kind==='note')warnings.push(['Adnotacja','X '+o.xMm+' / Z '+o.zMm,o.label]);
+ if(item&&['stairs','platform','frame','gate'].includes(item.type))warnings.push(['Zakres','Widok 2D','Pozycje Studio dotyczą narysowanego widoku. Całkowitą liczbę elementów przestrzennych sprawdź w zestawieniu projektu.']);
  for(const note of d.notes)warnings.push(['Opis','—',note]);
  if(d.leftRaiseMm)warnings.push(['Do ustalenia','Lewa strona','Podniesienie '+d.leftRaiseMm+' mm. Nie doliczono do długości profili.']);
  table('Kontrola i uwagi',['Status','Kod / pozycja','Treść'],warnings);
@@ -340,6 +341,18 @@ function workshopPacket(raw,item){
   }
   const plate=numbers.get(key);m.detail=plate.mark;plate.uses.push(m.mark);
  });
+ if(hasRails(d)&&d.panelType!=='Brak'&&!d.objects.some(o=>o.kind==='panel')){
+  const half=profileSection(d.postProfile).a/2,panels=[];
+  for(let i=1;i<p.positions.length;i++){
+   let at=0;
+   d.segments.forEach((g,k)=>{
+    const start=Math.max(at,p.positions[i-1].xMm+half),end=Math.min(at+g.lengthMm,p.positions[i].xMm-half);
+    if(end>start)panels.push(['P'+i+' – P'+(i+1),'S'+(k+1),fmt(start),fmt(end),fmt(end-start),fmt(d.heightMm-60-profileSection(d.topRail).b)]);
+    at+=g.lengthMm;
+   });
+  }
+  table('Pola wypełnienia • światło modelu przed odjęciem luzów',['Osie','Odcinek','Od X','Do X','Szerokość','Wysokość'],panels);
+ }
  table('Mocowania • położenie w rozwinięciu',['Poz.','Zespół / detal','Opis','Powierzchnia','X / Z','Bok','Obrót / azymut','Do'],p.mounts.map(m=>[m.mark,[m.group,m.detail].filter(Boolean).join(' / ')||'—',m.label||labels[m.kind],m.face,m.xMm+' / '+m.zMm,m.sideOffsetMm,m.rotationDeg+'° / '+m.yawDeg+'°',m.mountTo]));
  table('Mocowania • geometria i ilości',['Poz.','Rodzaj','Blacha szer. × wys. × gr. / profil','Otwory','Wysięg','Opad','Szt. razem'],p.mounts.map(m=>[m.mark,labels[m.kind],m.detail?[m.widthMm,m.heightMm,m.plateThicknessMm].join(' × '):m.profile,m.detail&&m.holes.length?m.holes.length+' × Ø'+m.holeDiaMm:'—',m.kind==='under'?m.projectionMm:'—',['support','under'].includes(m.kind)?m.dropMm:'—',d.quantity]));
  table('Zespoły • wzajemne położenie',['Zespół','Poz.','Strona','X','Z','Bok','ΔX / ΔZ / Δbok względem pierwszej części'],[...sets.values()].flatMap(g=>g.parts.map(m=>{
@@ -425,12 +438,70 @@ function sheetView(packet,view,plate){
   let prev=-100;
   p.positions.forEach((o,i)=>{
    const x=X(o.xMm);line(x,57,x,68,1);
-   if(i&&x-X(p.positions[i-1].xMm)>74)label((x+X(p.positions[i-1].xMm))/2,60,rnd(o.xMm-p.positions[i-1].xMm,2));
-   if(x-prev>56){label(x,370,'P'+(i+1));prev=x}
+   if(i&&x-X(p.positions[i-1].xMm)>40)label((x+X(p.positions[i-1].xMm))/2,60,rnd(o.xMm-p.positions[i-1].xMm,2));
+   if(x-prev>38){label(x,370,'P'+(i+1));prev=x}
   });
  }
  return {lines,circles,texts};
 }
 
-return {sheetView,workshopPacket,drawingConflicts,MOUNT_PRESETS,insertMountPreset,makeBilateralPlates,setInfill,insertUndersideBracket,PRODUCT_TYPES,productPreset,base,normalize,rotate2,mountPoints2D,referencePoints,snapToReference,fabricationPlan,length,pathPoints,atStation,profileSection,extraProfileHeight,sceneFrom,summary,validate,bom,detailDims,toDXF,duplicateObjects,repeatObjects,transformObjects,esc,rnd};
+// Estimator dimensions for projects with no manually saved Studio model.
+// Do not use the calculator's hidden default railing segments for other products.
+function productView(item,elevation=false){
+ const t=item.type,steps=Math.floor(num(item.stairSteps)),leaves=Math.floor(num(item.gateLeaves));
+ let L=0,W=0,H=0,info='';
+ if(t==='stairs'){
+  L=steps*num(item.stairRun)*10;W=num(item.stairWidth)*10;H=steps*num(item.stairRise)*10;
+  info=steps+' × '+rnd(item.stairRun*10,3)+' / '+rnd(item.stairRise*10,3)+' mm  •  skos '+rnd(Math.hypot(L,H),2)+' mm  •  '+rnd(Math.atan2(H,L)*180/Math.PI,2)+'°';
+ }else if(t==='gate'){
+  L=num(item.gateOpening)*1000;H=num(item.gateHeight)*10;
+  info='Światło '+rnd(L,3)+' mm  •  skrzydła '+leaves+'  •  szczelina dolna '+num(item.gateBottomGap)+' mm';
+ }else if(t==='frame'||t==='platform'){
+  L=num(item[t+'L'])*1000;W=num(item[t+'W'])*1000;H=num(item[t+'H'])*1000;
+  info='L × W × H   '+[L,W,H].map(v=>rnd(v,3)).join(' × ')+' mm';
+  if(t==='platform')info+='  •  podpory '+num(item.platformLegs);
+ }else return null;
+ const lines=[],texts=[],circles=[];
+ const vertical=elevation?H:W;
+ if(!(L>0&&H>0&&Number.isFinite(L+H+W)&&(vertical>0||t==='gate'))){
+  texts.push([500,205,'Brak poprawnych wymiarów • sprawdź projekt']);return {lines,texts,circles};
+ }
+ const S=Math.min(785/L,235/Math.max(vertical,1)),a=460-L*S/2,b=214-vertical*S/2,w=L*S,h=vertical*S;
+ const end=a+w,top=b+h;
+ const line=(x,y,u,v,k=0)=>lines.push([x,y,u,v,k]);
+ const label=(x,y,s)=>texts.push([x,y,s]);
+ const tick=(x,y)=>line(x-6,y-6,x+6,y+6,1);
+ label(470,382,info);
+ line(a,40,end,40,1);tick(a,40);tick(end,40);label(460,14,rnd(L,3)+' mm');
+ for(const x of [a,end])line(x,b,x,35,2);
+ if(h>0){
+  line(880,b,880,top,1);
+  for(const z of [b,top]){line(end,z,885,z,2);tick(880,z)}
+  label(942,210,(elevation?'H ':'W ')+rnd(vertical,3));
+ }
+ if(t==='stairs'&&elevation){
+  if(steps<=150)for(let i=0;i<steps;i++){
+   const x=a+w*i/steps,y=b+h*i/steps;
+   line(x,y,x,y+h/steps);line(x,y+h/steps,x+w/steps,y+h/steps);
+  }
+  line(a,b,end,top,1);
+ }else{
+  line(a,b,end,b);
+  if(h){line(a,top,end,top);line(a,b,a,top);line(end,b,end,top)}
+  if(t==='gate'&&!elevation){
+   for(const x of [a,end])line(x,b-20,x,b+20);
+   label(460,268,'Otwór • oś w planie');
+  }
+  const n=t==='gate'?leaves:t==='stairs'?steps:t==='frame'?Math.floor(num(item.baysL)):1;
+  if(n>1&&n<=150)for(let i=1;i<n;i++)line(a+w*i/n,b-(h?0:8),a+w*i/n,top+(h?0:8),2);
+  if(t==='frame'&&!elevation){
+   const count=Math.floor(num(item.baysW));
+   if(count<=150)for(let i=1;i<count;i++)line(a,b+h*i/count,end,b+h*i/count,2);
+  }
+  if(t==='stairs')label(460,top+14,'Kierunek wznoszenia  +X');
+ }
+ return {lines,texts,circles};
+}
+
+return {productView,sheetView,workshopPacket,drawingConflicts,MOUNT_PRESETS,insertMountPreset,makeBilateralPlates,setInfill,insertUndersideBracket,PRODUCT_TYPES,productPreset,base,normalize,rotate2,mountPoints2D,referencePoints,snapToReference,fabricationPlan,length,pathPoints,atStation,profileSection,extraProfileHeight,sceneFrom,summary,validate,bom,detailDims,toDXF,duplicateObjects,repeatObjects,transformObjects,esc,rnd};
 });

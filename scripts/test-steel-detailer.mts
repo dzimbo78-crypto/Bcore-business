@@ -496,3 +496,21 @@ test('v9 Studio sheets support all products, long labels, and escaped project no
   assert.ok(C.drawingConflicts({type:family,qty:d.quantity+1},d).length);
  }
 });
+
+test('v9 estimator-only plans use product units and correct projections',()=>{
+ for(const item of [
+  {type:'stairs',stairSteps:10,stairRun:28,stairRise:17.5,stairWidth:100},
+  {type:'frame',frameL:8.5,frameH:6.25,frameW:4},
+  {type:'platform',platformL:2,platformW:1.75,platformH:1.5},
+  {type:'gate',gateOpening:4,gateHeight:180,gateLeaves:2}
+ ]){
+  const first=C.productView(item,false),second=C.productView(item,true);
+  assert.notDeepEqual(first.lines,second.lines);
+  const pdf=Buffer.from(steelAttachments(contact,{state:{items:[item]}},'QA-NO-STUDIO')[0].content,'base64').toString('ascii');
+  assert.match(pdf,/PLAN I ELEWACJA/);
+  if(item.type==='stairs')assert.ok(pdf.includes('2800 mm')&&pdf.includes('H 1750'));
+  if(item.type==='frame')assert.ok(pdf.includes('8500 mm')&&pdf.includes('H 6250'));
+  if(item.type==='gate')assert.ok(pdf.includes('4000 mm')&&pdf.includes('H 1800'));
+  if(item.type==='platform')assert.ok(pdf.includes('W 1750')&&pdf.includes('H 1500'));
+ }
+});

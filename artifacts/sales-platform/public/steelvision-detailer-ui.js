@@ -28,6 +28,14 @@ const studioCSS=`
 @media print{.svdoc{break-before:page;break-after:page;margin:0;padding:0}.svdoc:last-child{break-after:auto}.svdoc h2{font-size:17px}.svdoc .svmeta{font-size:11px}.svdoc table{font-size:10.8px}.svdoc .svland svg{max-height:90mm}.svdoc .svland .svcap{font-size:12px}.svdoc.svcompact svg{max-height:84mm}.svdoc.svcompact .svduo{display:block}.svdoc.svcompact .svduo td,.svdoc.svcompact .svduo th{padding:3px}.svdoc.svcompact .svduo svg{max-height:74mm}.svdoc .svblock{break-inside:avoid-page}}
 @media screen and (max-width:760px){.svdoc .svduo{display:block}.svdoc{padding:10px;overflow:auto}.svdoc table{min-width:580px}}
 `;
+function sheetSVG(g,view){
+  const E=C.esc;
+  return '<svg viewBox="0 0 1000 410" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="'+E(view)+'">'+
+   g.lines.map(([a,b,x,y,k])=>`<line x1="${a}" y1="${410-b}" x2="${x}" y2="${410-y}" stroke="${['#174969','#a34217','#869faf'][k]}" stroke-width="${[2.6,1.6,1][k]}"/>`).join('')+
+   g.circles.map(([x,y,r])=>`<circle cx="${x}" cy="${410-y}" r="${r}" fill="none" stroke="#154362" stroke-width="1.7"/>`).join('')+
+   g.texts.map(([x,y,t])=>`<text x="${x}" y="${410-y}" text-anchor="middle" fill="#8d3714" font-family="Arial" font-weight="bold" font-size="17">${E(t)}</text>`).join('')+'</svg>';
+ };
+
 function studioSheets(raw,opt={}){
  const E=C.esc,packet=C.workshopPacket(raw,opt.item),{d,p,tables,plates}=packet,parts=[];
  const conflict=opt.item?C.drawingConflicts(opt.item,d):[];
@@ -36,23 +44,21 @@ function studioSheets(raw,opt={}){
  const table=(head,rows)=>'<table><thead><tr>'+head.map(x=>'<th>'+E(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+E(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
  const page=(name,body)=>parts.push({name,body});
  const block=(name,body,sub='')=>'<div class="svblock"><div class="svcap">'+E(name)+'</div>'+body+'<div class="svlegend">'+E(sub)+'</div></div>';
- const image=(view,plate)=>{
-  const g=C.sheetView(packet,view,plate);
-  return '<svg viewBox="0 0 1000 410" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="'+E(view)+'">'+
-   g.lines.map(([a,b,x,y,k])=>`<line x1="${a}" y1="${410-b}" x2="${x}" y2="${410-y}" stroke="${['#174969','#a34217','#869faf'][k]}" stroke-width="${[2.6,1.6,1][k]}"/>`).join('')+
-   g.circles.map(([x,y,r])=>`<circle cx="${x}" cy="${410-y}" r="${r}" fill="none" stroke="#154362" stroke-width="1.7"/>`).join('')+
-   g.texts.map(([x,y,t])=>`<text x="${x}" y="${410-y}" text-anchor="middle" fill="#8d3714" font-family="Arial" font-weight="bold" font-size="17">${E(t)}</text>`).join('')+'</svg>';
- };
+ const image=(view,plate)=>sheetSVG(C.sheetView(packet,view,plate),view);
+
  const info='Materiał '+d.material+' • wykończenie '+d.finish+' • wypełnienie '+d.panelType+(d.panelType==='Brak'?'':' • gr. '+d.panelThicknessMm+' mm');
  const rails=['railing','fence','screen','custom'].includes(d.productType)?' • góra '+d.topRail+' • dół '+d.bottomRail:'';
  const dims='L '+C.rnd(p.lengthMm,3)+' mm • H '+p.heightMm+' mm'+rails+(p.positions.length?' • słupki '+d.postProfile:'');
  const front=block('01   /   Rozwinięcie • '+dims,image('front'),'X od początku wzdłuż kolejnych odcinków. Z od poziomu 0 w górę. P oznacza oś słupka. Mocowania pokazano symbolicznie.');
  const plan=block('02   /   Rzut z góry • obrys osi',image('plan'),'S oznacza odcinek. Kąty bezwzględne, przeciwnie do ruchu wskazówek zegara od osi +X. Pełne wartości podano w tabelach.');
  page('Geometria   /   '+C.PRODUCT_TYPES[d.productType],'<div class="svmeta">'+E(info)+'</div>'+front);
- page('Plan i wymiary',plan+block('Odcinki • wszystkie wymiary w mm',table(tables.find(x=>x.title.startsWith('Odcinki')).head,tables.find(x=>x.title.startsWith('Odcinki')).rows)));
+ const sections=tables.find(x=>x.title.startsWith('Odcinki'));
+ const n=opt.compact?4:9;
+ page('Plan i wymiary',plan+block('Odcinki • wszystkie wymiary w mm',table(sections.head,sections.rows.slice(0,n))));
+ for(let i=n;i<sections.rows.length;i+=14)page('Odcinki • ciąg dalszy',table(sections.head,sections.rows.slice(i,i+14)));
  for(const t of tables){
   if(t.title.startsWith('Odcinki'))continue;
-  const per=opt.compact?16:21;
+  const per=opt.compact?14:20;
   for(let i=0;i<t.rows.length;i+=per){
    const rows=t.rows.slice(i,i+per);
    page(t.title,'<div class="svlegend">'+(i+1)+'–'+(i+rows.length)+' / '+t.rows.length+' • mm • współrzędne dla 1 kompletu, ilości dla całego zamówienia</div>'+table(t.head,rows));
@@ -263,5 +269,5 @@ wrap.addEventListener('keydown',ev=>{
 });
 const onResize=()=>drawPreview3D();window.addEventListener('resize',onResize);render();return {getModel:()=>C.normalize(ref.model),setModel:m=>{snapshot();ref.model=C.normalize(m);ref.selected='';change(false)},getSheetSVG:()=>drawingSvg(ref.model,ref.selected,'sheet'),destroy:()=>{window.removeEventListener('resize',onResize);host.innerHTML='';},exportDXF:()=>C.toDXF(ref.model)};
 }
-root.SVDetailer={mount,drawingSvg,fabricationHTML,studioSheets,studioCSS,version:'9.0'};
+root.SVDetailer={mount,drawingSvg,fabricationHTML,studioSheets,sheetSVG,studioCSS,version:'9.0'};
 })(typeof window!=='undefined'?window:globalThis);
