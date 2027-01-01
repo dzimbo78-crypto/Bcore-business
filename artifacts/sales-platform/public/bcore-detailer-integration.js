@@ -4,50 +4,71 @@
  */
 (()=>{'use strict';
 const C=window.SVDetailCore,U=window.SVDetailer;if(!C||!U)return;
-let editor=null,activeIndex=0,baseline='';const $=id=>document.getElementById(id);
+let pendingItem=null,editor=null,activeIndex=0,baseline='';const $=id=>document.getElementById(id);
 const T=(pl,en,de)=>{const l=typeof svPreferences==='undefined'?'pl':svPreferences.lang;return l==='en'?en:l==='de'?de:pl};
 const labels={railing:['Balustradę','słupki, profile, podpory i mocowania'],fence:['Ogrodzenie','przęsła, słupki, panele i fundamenty'],stairs:['Schody','stopnie, policzki, podparcia i mocowania'],gate:['Bramę / furtkę','skrzydła, zawiasy, słupki i mocowania'],frame:['Konstrukcję stalową','belki, słupy, stężenia i łączniki'],platform:['Podest / pomost','podpory, rygle, poszycie i połączenia'],screen:['Ściankę / osłonę','panele, słupki i mocowania'],custom:['Dowolny element','profile, osie i dowolne mocowania']};
 const validType=x=>Object.prototype.hasOwnProperty.call(labels,x)?x:'custom';
-function heightMm(value,defaultValue){const h=Number(value);return Number.isFinite(h)&&h>0?Math.round(h>5?h*10:h*1000):defaultValue}
 function drawingFor(it,index){const type=validType(it.type),saved=Array.isArray(state.detailSheets)?state.detailSheets.find(s=>s&&s.itemIndex===index)?.drawing:null;
  if(saved&&saved.app==='steelvision-detailer'&&(saved.productType||'railing')===type)return C.normalize(saved);
  const linearItem=['railing','fence','screen','custom'].includes(type);
+ const height=type==='stairs'?it.stairSteps*it.stairRise*10:type==='gate'?it.gateHeight*10:type==='frame'?it.frameH*1000:type==='platform'?it.platformH*1000:it.height*10;
  const source={name:it.name,quantity:it.qty,material:it.material,finish:it.finish,topRail:it.topProfile||it.frameMainProfile,bottomRail:it.bottomProfile,postProfile:it.postProfile,
-  heightMm:heightMm(type==='gate'?it.gateHeight:type==='frame'?it.frameH:type==='platform'?it.platformH:it.height, type==='frame'?2400:type==='gate'?1800:1100)};
+  heightMm:height>0?C.rnd(height,3):undefined,stringerProfile:it.stairStringerProfile};
  let segments=Array.isArray(it.segments)?it.segments.filter(s=>s&&Number(s.length)>0).slice(0,30):[];
- if(linearItem&&segments.length)source.segments=segments.map((s,i)=>({id:'seg-'+i,name:String(s.name||('Odcinek '+(i+1))),lengthMm:Math.round(Number(s.length)*1000),angleDeg:Number(s.angle)||0}));
+ if(linearItem&&segments.length)source.segments=segments.map((s,i)=>({id:'seg-'+i,name:String(s.name||('Odcinek '+(i+1))),lengthMm:C.rnd(Number(s.length)*1000,3),angleDeg:Number(s.angle)||0}));
  if(!linearItem){let length=type==='gate'?it.gateOpening:type==='frame'?it.frameL:type==='platform'?it.platformL:type==='stairs'?Number(it.stairSteps)*Number(it.stairRun)/100:0;
-  if(Number.isFinite(+length)&&+length>0)source.lengthMm=Math.round(+length*1000);
+  if(Number.isFinite(+length)&&+length>0)source.lengthMm=C.rnd(+length*1000,3);
   if(type==='stairs')source.steps=it.stairSteps;
  }
  let d=C.productPreset(type,source);
- if(linearItem&&source.segments?.length){const L=C.length(d),spacing=Math.max(250,Math.min(4000,(Number(it.postSpacing)||100)*10));const stations=new Set([0,L]);let offset=0;for(const seg of d.segments){const n=Math.max(1,Math.ceil(seg.lengthMm/spacing));for(let i=0;i<=n;i++)stations.add(Math.round(offset+seg.lengthMm*i/n));offset+=seg.lengthMm;}
+ if(type==='stairs')d.flight={steps:+it.stairSteps,runMm:+it.stairRun*10,riseMm:+it.stairRise*10,widthMm:+it.stairWidth*10,stringers:+it.stairStringers,sides:+it.stairSides,beamId:d.objects.find(o=>o.kind==='beam')?.id};
+ if(linearItem&&source.segments?.length){const L=C.length(d),spacing=Math.max(250,Math.min(4000,(Number(it.postSpacing)||100)*10));const stations=new Set([0,L]);let offset=0;for(const seg of d.segments){const n=Math.max(1,Math.ceil(seg.lengthMm/spacing));for(let i=0;i<=n;i++)stations.add(C.rnd(offset+seg.lengthMm*i/n,3));offset+=seg.lengthMm;}
   // Derive the first draft from actual project dimensions, never copy the balcony demo.
-  d.objects=d.objects.filter(o=>o.kind!=='post');d.objects.push(...[...stations].sort((a,b)=>a-b).map((x,i)=>({id:'post-'+i,kind:'post',xMm:x,zMm:0,label:'Słupek '+(i+1)})));
+  d.postIntervalMm=spacing;d.objects=d.objects.filter(o=>o.kind!=='post'&&o.kind!=='panel');d.objects.push(...[...stations].sort((a,b)=>a-b).map((x,i)=>({id:'post-'+i,kind:'post',xMm:x,zMm:0,label:'Słupek '+(i+1)})));
   d.notes=['Wstępne osie słupków wyznaczone wg rozstawu z kalkulatora. Ustal i zweryfikuj mocowania oraz detale na budowie.'];
+ }
+ if(linearItem&&it.infill){
+  const infill={none:'Brak',bars:'Pręty pionowe',hbars:'Profile poziome',sheet:'Blacha pełna',perforated:'Blacha perforowana',mesh:'Siatka',glass:'Szkło'};
+  d=C.setInfill(d,infill[it.infill]||it.infill);
  }
  return C.normalize(d);
 }
-function save(){if(!editor||!state||!Array.isArray(state.items))return;const it=state.items[activeIndex];if(!it)return;
+function save(){if(!editor||!state||!Array.isArray(state.items))return;const it=pendingItem||state.items[activeIndex];if(!it)return;
  const drawing=editor.getModel(),invalid=C.validate(drawing).filter(x=>x.level==='error');if(invalid.length){alert(T('Popraw błędy rysunku: ','Fix drawing issues: ','Zeichnungsfehler beheben: ')+invalid.map(x=>x.message).join('; '));return;}
  if(typeof saveForm==='function')saveForm();
+ if(pendingItem){
+  const first=state.items.length===1&&state.items[0].type==='railing'&&!state.items[0].segments?.some(s=>+s.length>0)&&!state.detailSheets?.length;
+  activeIndex=first?0:state.items.length;
+  state.items[activeIndex]=it;state.selected=activeIndex;pendingItem=null;loadForm();
+ }
+ it.name=drawing.name||it.name;
+ if($('itemName'))$('itemName').value=it.name;
  const oldSheets=Array.isArray(state.detailSheets)?state.detailSheets.filter(x=>x&&x.itemIndex!==activeIndex):[];
  state.detailSheets=[...oldSheets,{itemIndex:activeIndex,itemName:String(it.name||''),productType:validType(it.type),updatedAt:new Date().toISOString(),drawing,validated:false}].slice(0,60);
  // Only synchronize fields with the same units and semantics. Other products
  // keep their advanced calculation inputs intact; drawing is supplementary.
  if(typeof linear==='function'&&linear(it)){
   const old=Array.isArray(it.segments)?it.segments:[];
-  it.segments=drawing.segments.map((s,i)=>({name:s.name,length:Math.round(s.lengthMm)/1000,angle:s.angleDeg,jointType:old[i]?.jointType||(i===drawing.segments.length-1?'Koniec':'Spawane'),jointGap:Number(old[i]?.jointGap)||0}));
+  it.segments=drawing.segments.map((s,i)=>({name:s.name,length:C.rnd(s.lengthMm/1000,6),angle:s.angleDeg,jointType:i===drawing.segments.length-1?'Koniec':(!old[i]?.jointType||old[i].jointType==='Koniec'?'Spawane':old[i].jointType),jointGap:Number(old[i]?.jointGap)||0}));
+  it.shape=it.segments.length===1?'I':it.segments.length===2&&Math.abs(it.segments[1].angle-it.segments[0].angle)===90?'L':it.segments.map(s=>s.angle).join(',')==='90,0,-90'?'U':'CUSTOM';
+  it.postSpacing=drawing.postIntervalMm/10;
   it.qty=drawing.quantity;it.height=drawing.heightMm/10;it.topProfile=drawing.topRail;it.bottomProfile=drawing.bottomRail;it.postProfile=drawing.postProfile;
   // The CAD drawing is authoritative for the infill after saving.  In
   // particular, selecting "Brak" must not leave the old estimator panel in
   // production reports or quotations.
   if(drawing.panelType==='Brak')it.infill='none';
   else if(/szk|glass/i.test(drawing.panelType))it.infill='glass';
+  else if(drawing.panelType==='Blacha perforowana')it.infill='perforated';
   else if(/blacha|panel|płyta|hpl/i.test(drawing.panelType))it.infill='sheet';
   if(typeof renderSegments==='function')renderSegments();
  }else{
-  it.qty=drawing.quantity; // geometry for stairs/gates/frames remains a labelled supplemental sheet
+  it.qty=drawing.quantity;
+  if(it.type==='stairs'&&drawing.flight&&!C.validate(drawing).some(w=>w.code==='STAIR_CUSTOM')){
+   const f=drawing.flight;
+   Object.assign(it,{stairSteps:f.steps,stairRun:f.runMm/10,stairRise:f.riseMm/10,stairWidth:f.widthMm/10,stairSides:String(f.sides),stairStringers:f.stringers});
+   const profile=drawing.objects.find(o=>o.id===f.beamId)?.profile;
+   if(profile)it.stairStringerProfile=profile;
+  }
  }
  // updateAll() reads the visible form back into state. Update that form first,
  // otherwise its stale old value (e.g. bars) would resurrect deleted infill.
@@ -55,18 +76,35 @@ function save(){if(!editor||!state||!Array.isArray(state.items))return;const it=
   const select=document.getElementById('infill');
   if(select&&Array.from(select.options).some(o=>o.value===it.infill))select.value=it.infill;
  }
+ for(const id of ['qty',...(linear(it)?['shape','postSpacing','height','topProfile','bottomProfile','postProfile']:it.type==='stairs'?['stairSteps','stairRun','stairRise','stairWidth','stairSides','stairStringers','stairStringerProfile']:[])]){
+  const el=$(id);if(!el)continue;
+  if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value===String(it[id])))el.add(new Option(it[id],it[id]));
+  el.value=it[id];
+ }
  if(typeof updateAll==='function')updateAll();
  editor.destroy();editor=null;$('bcDetailerDialog').close();baseline='';refresh();refreshSharedPreview();if(state.step===6&&typeof draw3D==='function'){draw3D($('view3d'),current(),mainCam,true);}
  const msg=$('bcStudioMessage');if(msg){msg.textContent=T('Rysunek zapisany w projekcie. PDF / CSV / JSON dołączy go do zapytania.','Drawing saved with the project and included in the RFQ.','Zeichnung mit dem Projekt gespeichert.');}
 }
-function open(){if(!state||!Array.isArray(state.items)||!state.items.length)return alert(T('Najpierw wybierz produkt.','Choose a product first.','Bitte zuerst ein Produkt auswählen.'));
+function open(){pendingItem=null;if(!state||!Array.isArray(state.items)||!state.items.length)return alert(T('Najpierw wybierz produkt.','Choose a product first.','Bitte zuerst ein Produkt auswählen.'));
  if(typeof saveForm==='function')saveForm();activeIndex=Math.max(0,Math.min(Number(state.selected)||0,state.items.length-1));const it=state.items[activeIndex];
  const doc=drawingFor(it,activeIndex);baseline=JSON.stringify(doc);editor?.destroy();editor=U.mount('#bcDetailerHost',{initial:doc});
  $('bcDetailerTitle').textContent='SteelVision · '+(C.PRODUCT_TYPES?.[validType(it.type)]||it.name||'Studio');
  $('bcDetailerDialog').showModal();
 }
+function newItem(type){
+ if(state.items.length>=60)return alert('Limit 60 pozycji. Podziel zamówienie.');
+ saveForm();
+ const n=state.items.filter(it=>it.type===type&&pieceLength(it)>0).length+1;
+ pendingItem=defaultItem(type,(type==='stairs'?'Schody ':'Balustrada ')+n,3);
+ pendingItem.qty=1;pendingItem.shape='I';
+ pendingItem.segments=[{name:'Front',length:3,angle:0,jointType:'Koniec',jointGap:0}];
+ const model=drawingFor(pendingItem,-1);
+ baseline=JSON.stringify(model);editor?.destroy();editor=U.mount('#bcDetailerHost',{initial:model});
+ $('bcDetailerTitle').textContent='SteelVision · '+pendingItem.name+' • nowa pozycja';
+ $('bcDetailerDialog').showModal();
+}
 function close(){if(editor&&JSON.stringify(editor.getModel())!==baseline&&!confirm(T('Odrzucić zmiany rysunku?','Discard drawing edits?','Änderungen verwerfen?')))return;
- editor?.destroy();editor=null;$('bcDetailerDialog').close();baseline='';}
+ pendingItem=null;editor?.destroy();editor=null;$('bcDetailerDialog').close();baseline='';}
 function refresh(){const it=state?.items?.[Math.max(0,Math.min(Number(state.selected)||0,(state.items?.length||1)-1))],type=validType(it?.type),l=labels[type],name=C.PRODUCT_TYPES?.[type]||type;
  const b=$('bcDetailerButton'),secondary=$('bcDetailerGeometryButton'),current=$('bcStudioCategory'),hint=$('bcStudioHint');
  if(b)b.textContent=T('✎ Rysuj '+l[0]+' · edytuj detale','✎ Draw '+name+' · edit details','✎ '+name+' zeichnen');
@@ -106,6 +144,8 @@ function init(){if($('bcDetailerButton'))return;
  #bcDetailerDialog .bc-head button{font-size:12px;min-height:36px;border-radius:8px}
  #bcDetailerDialog #bcDetailerHost{overflow:auto;max-height:calc(95vh - 65px);min-height:0;overscroll-behavior:contain}
  #bcDetailerDialog #sv-detailer{border:0;border-radius:0;overflow:visible}
+ #bcStudioLauncher [data-new-cad]{color:#173952;border:1px solid #93b4c6;border-radius:9px;padding:10px 13px;background:#fff;cursor:pointer;min-height:43px;white-space:nowrap}
+ #bcStudioLauncher [data-new-cad]:hover{background:#d7e9f1}
  #bcStudioLauncher{background:linear-gradient(115deg,#f0f6fa,#f7fafc);border:1px solid #cbdce7;border-radius:12px;padding:12px 14px;margin:13px 0;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;box-shadow:0 5px 14px #1b4a6509}
  #bcStudioLauncher .bc-studio-copy{flex:1;min-width:220px}
  #bcStudioLauncher .bc-studio-kicker{font-weight:800;color:#17415b;letter-spacing:.6px;font-size:10px;text-transform:uppercase}
@@ -139,6 +179,10 @@ function init(){if($('bcDetailerButton'))return;
  $('bcSaveDetails').addEventListener('click',save);$('bcCloseDetails').addEventListener('click',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
  const launcher=document.createElement('section');launcher.id='bcStudioLauncher';launcher.innerHTML='<div class="bc-studio-copy"><span class="bc-studio-kicker">STEELVISION · STUDIO RYSUNKÓW</span><div class="bc-studio-title">Projektuj: <span id="bcStudioCategory">Balustrada</span></div><p class="bc-studio-hint" id="bcStudioHint">Dodawaj i edytuj profile, podpory oraz mocowania.</p><p id="bcStudioMessage" aria-live="polite" style="font-size:10px;color:#2a745e;margin:5px 0 0"></p></div>';
  const b=document.createElement('button');b.type='button';b.id='bcDetailerButton';b.textContent='✎ Rysuj i edytuj detale';b.addEventListener('click',open);launcher.appendChild(b);
+ for(const [type,label] of [['railing',T('＋ Balustrada','＋ Railing','＋ Geländer')],['stairs',T('＋ Schody','＋ Stairs','＋ Treppe')]]){
+  const btn=document.createElement('button');btn.type='button';btn.dataset.newCad=type;btn.textContent=label;
+  btn.addEventListener('click',()=>newItem(type));launcher.appendChild(btn);
+ }
  const productArea=document.querySelector('.productGrid');if(productArea)productArea.insertAdjacentElement('afterend',launcher);
  else document.querySelector('.step[data-step-pane="1"] .stepBody')?.appendChild(launcher);
  const bar=document.createElement('div');bar.id='bcStudioGeometryBar';bar.innerHTML='<span>Studio produktu · rysunki, podpory, mocowania</span>';

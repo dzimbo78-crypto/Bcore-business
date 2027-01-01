@@ -5,7 +5,7 @@ import { pool } from "@workspace/db";
 import { rateLimit } from "../rate-limit";
 import { isAdminSession } from "./admin";
 import { steelAttachments } from "../lib/steel-exports";
-import { sendBcoreGoogleMail } from "../lib/google-mail";
+import { sendBcoreGoogleMail, googleMailActive } from "../lib/google-mail";
 
 const router = Router();
 const MAX_DESIGN_BYTES = 8_000_000;
@@ -102,8 +102,7 @@ router.post("/steel-enquiries", rateLimit(6, 15 * 60 * 1000), async (req, res) =
 
   // Preferred domain-free transport: an owner-authorized Gmail MailApp web
   // app. No visitors are redirected to a third-party domain.
-  const googleConfigured = !usesBrevo() && Boolean(process.env["BCORE_GOOGLE_MAIL_URL"] &&
-    process.env["BCORE_GOOGLE_MAIL_SECRET"]);
+  const googleConfigured = googleMailActive();
   if (googleConfigured) {
     const delivery = await sendBcoreGoogleMail({
       reference, name: contactName, email: contactEmail, phone: contactPhone,
@@ -364,7 +363,7 @@ router.post("/admin/steel-enquiries/:id/resend", rateLimit(3, 15 * 60 * 1000), a
   }
   const { apiKey } = mailConfig();
   const { from } = mailConfig();
-  if (!apiKey || !from) {
+  if (!googleMailActive() && (!apiKey || !from)) {
     res.status(503).json({ error: "Verified sender not configured", code: "email_not_configured" }); return;
   }
   try {
@@ -391,6 +390,21 @@ router.post("/admin/steel-enquiries/:id/resend", rateLimit(3, 15 * 60 * 1000), a
     const encodedSize = attachments.reduce((size, file) => size + Buffer.byteLength(file.content, "ascii"), 0);
     if (encodedSize > 32_000_000) {
       res.status(413).json({ error: "Attachments too large", code: "attachments_too_large" }); return;
+    }
+    if (googleMailActive()) {
+      const delivery = await sendBcoreGoogleMail({ ...contact, reference, attachments });
+      if (!delivery.accepted) {
+        res.status(delivery.code === "attachments_too_large" ? 413 : 502).json({
+          error: "Google did not accept the report", code: delivery.code,
+        });
+        return;
+      }
+      await pool.query(
+        "UPDATE steel_enquiries SET email_accepted_at=NOW(), email_provider_id=$2 WHERE id=$1",
+        [id, "google-mail-" + reference],
+      );
+      res.json({ ok: true, reference, accepted: true, provider: "google_mail" });
+      return;
     }
     const recipient = process.env["CONTACT_TO_EMAIL"] || DEFAULT_RECIPIENT;
     const response = await mailRequest("https://api.resend.com/emails", {

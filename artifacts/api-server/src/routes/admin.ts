@@ -1,3 +1,4 @@
+import { googleMailActive } from "../lib/google-mail";
 import { mailConfig, usesBrevo } from "../lib/transactional-mail";
 import { Router } from "express";
 import crypto from "crypto";
@@ -86,17 +87,13 @@ router.get("/admin/contact-status", (req, res) => {
   res.json({
     recipient:
       process.env["CONTACT_TO_EMAIL"] || "przemyslaw.bugajski78@gmail.com",
-    configured: Boolean(
-      mailConfig().apiKey && mailConfig().from,
-    ),
-    ordinaryProvider: usesBrevo() ? "brevo" : process.env["EMAIL_PROVIDER"] === "formsubmit" ? "formsubmit" : "resend",
-    googleConfigured: !usesBrevo() && Boolean(process.env["BCORE_GOOGLE_MAIL_URL"] &&
-      process.env["BCORE_GOOGLE_MAIL_SECRET"] &&
-      process.env["BCORE_GOOGLE_MAIL_SECRET"]!.length >= 32),
-    steelProvider: usesBrevo() ? "brevo" : process.env["BCORE_GOOGLE_MAIL_URL"] ? "google_mail" : "resend",
-    steelConfigured: Boolean(mailConfig().apiKey && mailConfig().from),
-    // This checks only environment variables, not domain ownership or successful delivery.
-    domainVerificationRequired: !usesBrevo(),
+    configured: googleMailActive() || Boolean(mailConfig().apiKey && mailConfig().from),
+    ordinaryProvider: googleMailActive() ? "google_mail" : usesBrevo() ? "brevo" :
+      process.env["EMAIL_PROVIDER"] === "formsubmit" ? "formsubmit" : "resend",
+    googleConfigured: googleMailActive(),
+    steelProvider: googleMailActive() ? "google_mail" : mailConfig().provider,
+    steelConfigured: googleMailActive() || Boolean(mailConfig().apiKey && mailConfig().from),
+    domainVerificationRequired: !googleMailActive() && !usesBrevo(),
   });
 });
 

@@ -11,6 +11,7 @@ const mime={".html":"text/html; charset=utf-8",".js":"text/javascript; charset=u
   ".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp",".woff":"font/woff",".woff2":"font/woff2"};
 if(!existsSync(path.join(root,"bcore-steelvision.html")))throw Error("Build first: public assets missing");
 let testQuote=null;
+const documents=new Map();
 let quoteMode=false;
 let fallbackMode=false;
 const automationSteel="<script>\nwindow.addEventListener(\"load\",()=>{\n  try {\n    state.items[0].shape=\"I\";\n    state.items[0].segments=[{name:\"Front\",length:3.76,angle:0,jointType:\"Koniec\",jointGap:0}];\n    document.getElementById(\"projectName\").value=\"B-CORE QA BROWSER TEST\";\n    document.getElementById(\"projectRef\").value=\"QA-376\";\n    updateAll();\n    setTimeout(()=>document.getElementById(\"bcoreSteelVisionV19Quote\").click(),150);\n  } catch(error) { document.body.dataset.qaError=String(error); }\n});\n</script>";
@@ -64,6 +65,28 @@ window.addEventListener("load",()=>{
        !saved.objects.some(o=>o.kind==="wall"&&o.rotationDeg===37&&o.yawDeg===25))
       throw Error("Cannot save extra top rail geometry | "+JSON.stringify({saved:!!saved,bracket:saved?.objects?.filter(x=>x.assemblyId).map(x=>({k:x.kind,group:x.assemblyId})).slice(-10),panel:saved?.panelType,panels:saved?.objects?.filter(x=>x.kind==="panel").length,gap:saved?.extraProfiles?.[0]?.gapMm,infill:state.items[0].infill,wall:saved?.objects?.filter(x=>x.kind==="wall").map(x=>({r:x.rotationDeg,y:x.yawDeg})),dialog:document.getElementById("bcDetailerDialog")?.open}));
     const sketchGeometry=SVDetailCore.sceneFrom(saved);
+    const emailFile=decodeSteelProject(JSON.stringify({reference:"BCS-QA",design:JSON.parse(v15ProjectJson())}));
+    if(!emailFile.state.detailSheets[0].drawing.objects.some(v=>v.holePoints?.[0]?.x===17.5))throw Error("E-mail project lost drawings on import");
+    const schedule=v15AllMountCsv();
+    renderMountSchedule();
+    const exact=SVDetailCore.workshopPacket(saved).p.mounts;
+    if(document.querySelectorAll('#mountScheduleBody tr').length!==exact.length||
+      anchorsForPiece(current())!==exact.reduce((n,m)=>n+(m.kind==='support'?0:m.holes.length),0))
+      throw Error("Mounting summary out of sync");
+    if(!schedule.includes("17.5 / ")||!schedule.includes("Z1")||!schedule.includes("D1"))throw Error("CAD omitted in fixing CSV");
+    const revision=currentProjectHash();
+    const before=saved.objects[0].xMm;
+    saved.objects[0].xMm+=1;
+    if(revision===currentProjectHash())throw Error("CAD not tracked by revision");
+    saved.objects[0].xMm=before;
+    for(const [name,html] of [["studio",SVDetailer.fabricationHTML(saved)],
+        ["drawings",v15DocumentHtml("drawings","pl","A4")],["production",v15DocumentHtml("production","pl","A4")]]){
+      const built=new DOMParser().parseFromString(html,"text/html");
+      if(!built.querySelector(".svdoc")||!built.body.textContent.includes("17.5")||!built.body.textContent.includes("Zespoły"))
+        throw Error(name+" missing CAD details");
+      const req=new XMLHttpRequest();
+      req.open("POST","/qa-sheet/"+name,false);req.send(html);
+    }
     const sceneGeometry=buildGeom(state.items[0]);
     if(sketchGeometry.lines.length!==sceneGeometry.lines.length ||
        sketchGeometry.plates.length!==sceneGeometry.plates.length)
@@ -104,9 +127,55 @@ window.addEventListener("load",async()=>{
       }
       document.getElementById("bcSaveDetails").click();
       const drawing=state.detailSheets?.find(sheet=>sheet.itemIndex===0)?.drawing;
+      if(type==="stairs"&&Math.abs(drawing.heightMm-item.stairSteps*item.stairRise*10)>.01)
+        throw Error("Studio stair rise does not match estimator");
       if(!drawing||drawing.productType!==type||drawing.objects.length<2)
         throw Error("Wrong product-specific drawing for "+type+": "+drawing?.productType);
     }
+    document.querySelector("#dupItem").click();
+    if(state.detailSheets.length!==2)throw Error("Duplicate lost drawing");
+    state.selected=0;
+    document.querySelector("#delItem").click();
+    if(state.detailSheets.length!==1||state.detailSheets[0].itemIndex!==0)throw Error("Wrong sheet after deletion");
+    const q=key=>document.querySelector('[data-quick="'+key+'"]');
+    const action=name=>document.querySelector('[data-action="'+name+'"]').click();
+    const create=type=>document.querySelector('[data-new-cad="'+type+'"]').click();
+    const save=()=>document.querySelector("#bcSaveDetails").click();
+    create("railing");
+    q("frontMm").value=3760;q("spacingMm").value=900;q("returnMm").value=540;
+    action("quick-return");
+    if(document.querySelectorAll('[data-seg][data-prop="name"]').length!==2)throw Error("Wing missing");
+    action("undo");
+    if(document.querySelectorAll('[data-seg][data-prop="name"]').length!==1)throw Error("Undo failed");
+    action("redo");save();
+    const r=current();
+    if(r.type!=="railing"||r.segments.length!==2||Math.abs(pieceLength(r)-4.3)>.0001||
+        postsPerPiece(r)!==7||bomForItem(r).find(v=>v.name==="Słupki")?.count!==7||
+        cutPiecesForItem(r).filter(v=>v.label==="słupek").length!==7||
+        !productionPartsForItem(r,state.selected).some(v=>v.desc==="Słupek"&&v.totalQty===7))
+      throw Error("Post schedule does not agree with CAD: "+JSON.stringify([r.type,r.segments.length,pieceLength(r),postsPerPiece(r)]));
+    create("stairs");q("steps").value=12;q("runMm").value=280;q("riseMm").value=175;
+    q("widthMm").value=1050;q("stringers").value=3;q("sides").value=1;action("quick-flight");save();
+    const st=current(),expected=3*Math.hypot(3.36,2.1);
+    const beams=bomForItem(st).find(v=>v.name==="Policzki / belki schodowe");
+    if(st.type!=="stairs"||st.stairSteps!==12||st.stairWidth!==105||!beams||beams.count!==3||
+       Math.abs(beams.length-expected)>.0001||cutPiecesForItem(st).filter(v=>v.label==="policzek").length!==3||
+       !productionPartsForItem(st,state.selected).some(v=>v.category==="Stopień"&&v.totalQty===12))
+      throw Error("Stair dimensions or quantities differ: "+JSON.stringify([st.type,st.stairSteps,st.stairWidth,beams]));
+    renderCost();
+    const cost=(item,key,v)=>{
+      const input=document.querySelector('[data-line="'+state.items.indexOf(item)+'"][data-cost="'+key+'"]');
+      input.value=v;input.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    cost(r,'rate','703,27');cost(r,'extra','110');cost(st,'rate','150');
+    const amounts=refreshCostTotals();
+    if(amounts.rows[state.items.indexOf(r)].total!==313406||amounts.rows[state.items.indexOf(st)].total!==180000||
+      amounts.sum!==493406||v15ProjectJson().includes('703,27'))throw Error("Invalid private estimate "+JSON.stringify(amounts.rows.map(x=>[x.amount,x.rate,x.extra,x.total])));
+    cost(st,'rate','-8');
+    if(refreshCostTotals().sum!==313406)throw Error('Negative rate accepted');
+    document.querySelector('#svCurrency').value='DKK';renderCost();
+    if(refreshCostTotals().sum!==0)throw Error('Currency rates mixed');
+    if(anchorsForPiece(r)!==0||mountScheduleForQa(r).length!==0)throw Error('Non-existent CAD mount added');
     const marker=document.createElement("div");
     marker.id="bcore-qa-all-8-categories-passed";
     marker.textContent="V4 STUDIO CATEGORIES VERIFIED";
@@ -117,9 +186,47 @@ window.addEventListener("load",async()=>{
 const automationContact="<script>\n(function(){\n  let submitted=false;\n  const check=()=>{\n    const form=document.getElementById(\"bcore-contact-form\");\n    if(!form)return;\n    const status=form.querySelector(\".bcore-form-message\");\n    if(status&&status.textContent.includes(\"BCS-QA0001\")){\n      if(!document.getElementById(\"bcore-qa-end-to-end-complete\")){\n        const badge=document.createElement(\"div\");\n        badge.id=\"bcore-qa-end-to-end-complete\";\n        badge.textContent=\"QUOTE SUCCESS\";\n        document.body.appendChild(badge);\n      }\n      return;\n    }\n    if(submitted)return;\n    const draft=sessionStorage.getItem(\"bcore-steelvision-draft\")||sessionStorage.getItem(\"bcore-steelvision-draft-idb\");\n    const message=form.querySelector(\'textarea[name=\"message\"]\');\n    if(!draft||!message)return;\n    if(message.value.length<10)message.value=\"QA SteelVision railing request 3.76 meters\";\n        form.querySelector('input[name=\"name\"]').value=\"QA Browser\";\n    form.querySelector('input[name=\"email\"]').value=\"qa@example.com\";\n    submitted=true;\n    form.requestSubmit();\n  };\n  window.addEventListener(\"DOMContentLoaded\",()=>{check();setInterval(check,150)});\n})();\n</script>";
 const fallbackInterceptor="<script>\n(function(){\nconst native=HTMLFormElement.prototype.submit;\nHTMLFormElement.prototype.submit=function(){\n if(String(this.action).startsWith('https://formsubmit.co/')){\n  const files=[...this.querySelectorAll('input[type=file]')];\n  if(files.length===3&&files.every(f=>f.files&&f.files.length===1&&f.files[0].size>0)){\n   const ok=document.createElement('div');ok.id='bcore-qa-native-multipart-ok';\n   ok.textContent='ALL 3 ATTACHMENTS PREPARED';document.body.append(ok);\n  }else document.body.dataset.qaFileError='wrong file input count';\n  return;\n }\n return native.call(this);\n};\nconst fetchOriginal=window.fetch.bind(window);\nwindow.fetch=(url,options)=>{\n if(String(url).startsWith('https://formsubmit.co/ajax/'))\n   return Promise.resolve(new Response(JSON.stringify({success:false,message:'QA simulated 403'}),{status:403,headers:{'Content-Type':'application/json'}}));\n return fetchOriginal(url,options);\n};\n})();\n</script>";
 
+// Chrome's --dump-dom can stall when a page navigates during virtual time.
+// Acknowledge the real DOM condition from the local QA page after navigation.
+let finishBrowserCheck=null;
+let activeRoute="";
+function completionProbe(){
+  const mode=JSON.stringify(activeRoute);
+  return `<script>
+   (()=>{
+     const route=${mode};
+     const done=()=>{
+       if(document.body.dataset.qaError)return true;
+       if(route.includes("categories"))return document.getElementById("bcore-qa-all-8-categories-passed");
+       if(route.includes("fallback"))return document.body.innerText.includes("BCS-QA0002");
+       if(route.includes("bcore_qa="))return document.getElementById("bcore-qa-end-to-end-complete");
+       if(route.includes("kontakt"))return document.querySelector("#bcore-contact-form input[name=email]");
+       return document.getElementById("bcoreSteelVisionV19Quote")&&document.getElementById("bcoreSteelVisionV19QuoteTop");
+     };
+     const started=Date.now();
+     const poll=setInterval(()=>{
+       if(!done()&&Date.now()-started<18000)return;
+       clearInterval(poll);
+       fetch("/qa-result",{method:"POST",body:document.documentElement.outerHTML});
+     },120);
+   })();
+  </script>`;
+}
+
 const server=createServer(async(req,res)=>{
   try {
     const u=new URL(req.url||"/","http://localhost");
+    if(req.method==="POST"&&u.pathname==="/qa-result"){
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      res.writeHead(204);res.end();
+      finishBrowserCheck?.(Buffer.concat(chunks).toString("utf8"));
+      return;
+    }
+    if(req.method==="POST"&&u.pathname.startsWith("/qa-sheet/")){
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      documents.set(u.pathname.split("/").pop(),Buffer.concat(chunks).toString("utf8"));
+      res.writeHead(200);res.end("ok");return;
+    }
     if(fallbackMode&&req.method==="POST"&&u.pathname==="/api/steel-enquiries/prepare-attachments"){
       const attachments=[
         {filename:"QA-geometry.pdf",content:Buffer.from("%PDF-1.4\nQA report\n").toString("base64")},
@@ -150,13 +257,13 @@ const server=createServer(async(req,res)=>{
     if(!info.isFile())throw Error("not found");
     res.writeHead(200,{"Content-Type":mime[path.extname(abs)]||"application/octet-stream"});
     const raw=await readFile(abs);
-    if(quoteMode && path.extname(abs)===".html" && (requested==="/bcore-cinematic.html"||requested==="/bcore-steelvision.html")){
-      const inject=requested==="/bcore-steelvision.html"?(u.searchParams.get("bcore_qa")==="detailer"?automationSteelDetailer:u.searchParams.get("bcore_qa")==="categories"?automationSteelCategories:automationSteel):
+    if(path.extname(abs)===".html" && (requested==="/bcore-cinematic.html"||requested==="/bcore-steelvision.html")){
+      const inject=!quoteMode?"":requested==="/bcore-steelvision.html"?(u.searchParams.get("bcore_qa")==="detailer"?automationSteelDetailer:u.searchParams.get("bcore_qa")==="categories"?automationSteelCategories:automationSteel):
         (fallbackMode?fallbackInterceptor:"")+automationContact;
       const original=raw.toString("utf8");
       const pos=original.lastIndexOf("</body>");
       if(pos<0)throw Error("HTML body closing tag missing");
-      res.end(original.slice(0,pos)+inject+original.slice(pos));
+      res.end(original.slice(0,pos)+inject+completionProbe()+original.slice(pos));
     }else res.end(raw);
   }catch{
     res.writeHead(404,{"Content-Type":"text/plain"});res.end("Not Found");
@@ -170,26 +277,23 @@ if(!browser){server.close();throw Error("Chrome or Chromium is required for real
 async function check(name,route,required){
   const profile=mkdtempSync(path.join(os.tmpdir(),"bcore-qa-"));
   try {
-    // An async child is essential here: spawnSync would block the Node HTTP
-    // server event loop and prevent Chrome from ever loading the page.
+    activeRoute=route;
     const output=await new Promise((resolve,reject)=>{
-      const child=spawn(browser,[
-        "--headless=new","--disable-gpu","--no-sandbox","--disable-dev-shm-usage",
-        "--disable-software-rasterizer","--no-first-run","--no-default-browser-check",
-        "--user-data-dir="+profile,"--virtual-time-budget=40000","--dump-dom",
-        "http://127.0.0.1:"+port+route,
-      ],{stdio:["ignore","pipe","pipe"]});
       let stdout="",stderr="";
-      const timer=setTimeout(()=>{child.kill();reject(Error(name+" timed out"))},60000);
-      child.stdout.on("data",chunk=>{
-        stdout+=chunk.toString();
-        if(stdout.length>24*1024*1024){child.kill();reject(Error("Chrome DOM too large"));}
-      });
-      child.stderr.on("data",chunk=>{stderr=(stderr+chunk.toString()).slice(-10000);});
+      const child=spawn(browser,[
+        "--headless=new","--disable-gpu","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking",
+        "--no-first-run","--no-default-browser-check","--user-data-dir="+profile,
+        "http://127.0.0.1:"+port+route
+      ],{stdio:["ignore","ignore","pipe"]});
+      const timer=setTimeout(()=>{child.kill("SIGKILL")},35000);
+      finishBrowserCheck=html=>{stdout=html;child.kill("SIGTERM")};
+      child.stderr.on("data",chunk=>{stderr=(stderr+chunk.toString()).slice(-900);});
       child.on("error",err=>{clearTimeout(timer);reject(err)});
-      child.on("close",status=>{clearTimeout(timer);resolve({stdout,stderr,status})});
+      child.on("close",()=>{clearTimeout(timer);finishBrowserCheck=null;
+        if(!stdout)reject(Error(name+" missing browser acknowledgement: "+stderr));
+        else resolve({stdout,stderr});
+      });
     });
-    if(output.error||output.status!==0)throw Error(name+" Chrome failed: "+String(output.error||output.stderr).slice(-1200));
     for(const token of required){
       if(!output.stdout.includes(token)){
         const formAt=output.stdout.indexOf('id="bcore-contact-form"');
@@ -200,7 +304,7 @@ async function check(name,route,required){
     }
     console.log("PASS browser: "+name);
     return output.stdout;
-  } finally {rmSync(profile,{force:true,recursive:true})}
+  } finally {rmSync(profile,{force:true,recursive:true,maxRetries:8,retryDelay:120})}
 }
 try{
   await check("advanced SteelVision quote bridge visible","/bcore-steelvision.html",[
@@ -236,6 +340,24 @@ try{
      testQuote?.design?.state?.items?.[0]?.segments?.[0]?.length!==3.76)
     throw Error("Drawing/fixings were not carried through the original e-mail RFQ flow: "+JSON.stringify(sheets||[]).slice(0,1000));
   console.log("PASS browser: edited wall fixing and detailSheets reach the existing RFQ endpoint");
+  if(documents.size!==3)throw Error("Expected Studio A3, drawings and production A4");
+  const {writeFileSync,readFileSync}=await import("node:fs");
+  for(const [name,html] of documents){
+    const temp=mkdtempSync(path.join(os.tmpdir(),"bcore-print-"));
+    try{
+      const input=path.join(temp,"print.html"),output=path.join(temp,"print.pdf");
+      writeFileSync(input,html);
+      const result=spawnSync(browser,["--headless=new","--no-sandbox","--disable-gpu","--no-first-run",
+        "--user-data-dir="+temp+"/chrome","--no-pdf-header-footer","--print-to-pdf="+output,"file://"+input],{timeout:40000});
+      if(result.status!==0)throw Error("PDF print failed "+name);
+      const pdf=readFileSync(output).toString("latin1");
+      const pages=(pdf.match(/\/Type\s*\/Page\b/g)||[]).length;
+      const logical=(html.match(/<section class="svdoc/g)||[]).length;
+      if(!pdf.startsWith("%PDF")||!logical||pages<logical||name==="studio"&&pages!==logical)
+        throw Error("Unexpected page count: "+name+" "+pages+" / "+logical);
+      console.log("PASS printed "+name+" PDF: "+pages+" pages incl. "+logical+" CAD sheets");
+    }finally{rmSync(temp,{force:true,recursive:true,maxRetries:8,retryDelay:120})}
+  }
   const categoryDom=await check("v4 product-specific editor in all eight categories",
     "/bcore-steelvision.html?bcore_qa=categories",["id=\"bcore-qa-all-8-categories-passed\""]);
   if(categoryDom.includes("data-qa-error="))throw Error("Category UI error: "+categoryDom.match(/data-qa-error="[^"]{0,500}"/)?.[0]);

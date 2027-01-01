@@ -12,6 +12,14 @@ export type BcoreGoogleDelivery = { accepted: boolean; code: string };
 const RECIPIENT = "przemyslaw.bugajski78@gmail.com";
 const GOOGLE_DEPLOYMENT = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec(?:\?[^#]*)?$/;
 
+export function googleMailActive(): boolean {
+  const valid = GOOGLE_DEPLOYMENT.test(process.env["BCORE_GOOGLE_MAIL_URL"] || "") &&
+    (process.env["BCORE_GOOGLE_MAIL_SECRET"] || "").length >= 32;
+  // Keep the existing transport until the owner has completed Google setup.
+  return valid && (process.env["EMAIL_PROVIDER"] === "google_mail" ||
+    (!process.env["BREVO_API_KEY"] && process.env["EMAIL_PROVIDER"] !== "brevo"));
+}
+
 export async function sendBcoreGoogleMail(args: {
   reference: string;
   name: string;
