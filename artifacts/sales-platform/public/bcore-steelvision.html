@@ -1116,6 +1116,11 @@ function cadBars(it){
  if(!doc||!core?.barLayout||!['bars','hbars'].includes(it.infill))return null;
  return core.barLayout({...doc,panelType:core.infillNames[it.infill],infillSpacing:it.infillSpacing,hbarCount:it.hbarCount,infillProfile:it.infillProfile});
 }
+function cadPanelHeight(it,fallback){
+ const d=savedCad(it);
+ if(!d?.extraProfiles?.some(p=>p.position==='below')||!window.SVDetailCore)return fallback;
+ return Math.max(0,SVDetailCore.infillTop(d)-60)/1000;
+}
 function cadPostLength(it){return savedCad(it)?it.height/100:Math.max(0,(+it.height||105)/100-(+it.bottomGap||0)/1000)}
 function v14LinearPostLayout(it){
  const output=[],segs=segmentGeometry(it),spacing=Math.max(.2,(+it.postSpacing||100)/100);
@@ -1216,21 +1221,12 @@ function bomForItem(it){
      const p=parseInfillProfile(it.infillProfile)||"20x20x2";add("Poziome wypełnienie",p,per*(+it.hbarCount||5),+it.hbarCount||5);
    }
    if(["glass","sheet","perforated","mesh","wood"].includes(it.infill)){
-     const area=per*Math.max(0,usable-.1)*q;rows.push({name:"Panele / wypełnienie",spec:it.infill,length:null,count:it.segments.length*q,mass:null,area})
+     const area=per*cadPanelHeight(it,Math.max(0,usable-.1))*q;rows.push({name:"Panele / wypełnienie",spec:it.infill,length:null,count:it.segments.length*q,mass:null,area})
    }
  }
  // Extra profiles are first-class material lines, including weight and coating area.
  const index=state.items.indexOf(it),detail=Array.isArray(state.detailSheets)
    ?state.detailSheets.find(x=>x?.itemIndex===index&&x?.drawing?.productType===it.type)?.drawing:null;
- if(detail&&Array.isArray(detail.extraProfiles)){
-  detail.extraProfiles.forEach(p=>{
-   const len=Math.max(0,Number(p.toMm)-Math.max(0,Number(p.fromMm)))/1000;
-   if(!len||!p.profile)return;
-   const pr=profileProps(p.profile);
-   rows.push({name:"Dodatkowy pochwyt / profil — "+String(p.label||"").slice(0,50),spec:p.profile,
-     length:len*q,count:q,mass:pr.kgm==null?null:len*q*pr.kgm,area:pr.m2m==null?null:len*q*pr.m2m});
-  });
- }
  // A saved CAD project is the one source of truth for mounting hardware.
  // This prevents counting legacy automatic brackets on top of two edited tabs.
  if(detail&&Array.isArray(detail.objects)){
@@ -1970,17 +1966,6 @@ function cutPiecesForItem(it){const q=Math.max(1,+it.qty||1),out=[],push=(profil
  // Add every exact extra rail cut, splitting around section corners.
  const idx=state.items.indexOf(it),d=Array.isArray(state.detailSheets)
    ?state.detailSheets.find(x=>x?.itemIndex===idx&&x?.drawing?.productType===it.type)?.drawing:null;
- if(d&&Array.isArray(d.extraProfiles)){
-  for(const rail of d.extraProfiles){
-   let station=0;
-   for(const segment of d.segments||[]){
-    const next=station+Math.max(0,+segment.lengthMm||0);
-    const from=Math.max(station,+rail.fromMm||0),to=Math.min(next,+rail.toMm||0);
-    if(to>from)push(rail.profile,(to-from)/1000,1,"profil dodatkowy "+(rail.label||""));
-    station=next;
-   }
-  }
- }
  return out}
 function bestFitCut(cuts,stockMm,kerfMm){const sorted=cuts.slice().sort((a,b)=>b.length-a.length),bins=[],oversize=[];for(const c of sorted){const len=c.length*1000;if(len>stockMm+1e-6){oversize.push(c);continue}let best=-1,bestRemain=Infinity;for(let i=0;i<bins.length;i++){const add=(bins[i].cuts.length?kerfMm:0)+len,remain=stockMm-(bins[i].used+add);if(remain>=-1e-6&&remain<bestRemain){best=i;bestRemain=remain}}if(best<0){bins.push({used:len,cuts:[c]})}else{bins[best].used+=(bins[best].cuts.length?kerfMm:0)+len;bins[best].cuts.push(c)}}return {bins,oversize}}
 function cutOptimization(it){const stockMm=Math.max(1000,(+it.stockLengthM||6)*1000),kerf=Math.max(0,+it.kerfMm||0),by={};cutPiecesForItem(it).forEach(c=>(by[c.profile]??=[]).push(c));const rows=[];Object.entries(by).forEach(([profile,cuts])=>{const o=bestFitCut(cuts,stockMm,kerf),sum=cuts.reduce((s,c)=>s+c.length*1000,0),bars=o.bins.length,stockTotal=bars*stockMm,util=stockTotal?sum/stockTotal:0,waste=Math.max(0,stockTotal-sum-Math.max(0,cuts.length-bars)*kerf);rows.push({profile,cuts,bars,util,wasteMm:waste,oversize:o.oversize,bins:o.bins})});return rows}
@@ -2024,7 +2009,7 @@ function productionPartsForItem(it,itemIndex){
    }else if(it.infill==='hbars'){
      const spec=parseInfillProfile(it.infillProfile)||it.infillProfile;(it.segments||[]).forEach((s,si)=>add({code:`${prefix}-S${String(si+1).padStart(2,'0')}-INF`,category:'Profil',desc:`Wypełnienie poziome — ${s.name}`,spec,lengthM:+s.length||0,qtyPerUnit:+it.hbarCount||0,note:`${it.hbarCount} rygli`}));
    }else if(['glass','sheet','perforated','mesh','wood'].includes(it.infill)){
-     const ph=Math.max(0,usable-.1);(it.segments||[]).forEach((s,si)=>add({code:`${prefix}-S${String(si+1).padStart(2,'0')}-PNL`,category:'Panel',desc:`Panel / wypełnienie — ${s.name}`,spec:`${it.infill} • ${it.infillProfile}`,widthM:+s.length||0,heightM:ph,areaM2:(+s.length||0)*ph,qtyPerUnit:1,note:it.panelSplit}));
+     const ph=cadPanelHeight(it,Math.max(0,usable-.1));(it.segments||[]).forEach((s,si)=>add({code:`${prefix}-S${String(si+1).padStart(2,'0')}-PNL`,category:'Panel',desc:`Panel / wypełnienie — ${s.name}`,spec:`${it.infill} • ${it.infillProfile}`,widthM:+s.length||0,heightM:ph,areaM2:(+s.length||0)*ph,qtyPerUnit:1,note:it.panelSplit}));
    }
    const mounts=savedCad(it)?[]:mountScheduleForQa(it);mounts.forEach((m,mi)=>{const s=effectiveMountSpec(it,m);add({code:`${prefix}-M${String(mi+1).padStart(2,'0')}-PL`,category:'Blacha',desc:`Blacha mocująca M${mi+1}`,spec:`${s.plateW}×${s.plateH}×${s.plateT} mm`,widthMm:s.plateW,heightMm:s.plateH,thickMm:s.plateT,qtyPerUnit:1,note:`${mountSurfaceLabel(m.surface)} • ${s.holeCount}×Ø${s.holeDia} • ${s.holeType}`});add({code:`${prefix}-M${String(mi+1).padStart(2,'0')}-ANC`,category:'Łącznik',desc:`Kotwy M${mi+1}`,spec:`${s.anchorType} ${s.anchorDia}`,lengthMm:s.embedDepth,qtyPerUnit:+s.holeCount||0,note:`głębokość ${s.embedDepth} mm`})});
  }else if(it.type==='stairs'){
@@ -3381,17 +3366,15 @@ buildGeom=function(it){const g=v18PrevGeometry(it);if(it.type==='frame')v18Brace
  }return g};
 function cadStock(it){
  const d=savedCad(it);
- if(!d||!window.SVDetailCore||!['stairs','railing','screen','fence'].includes(it.type))return [];
+ if(!d||!window.SVDetailCore)return [];
  const cuts=[];
- for(const o of d.objects)if(o.kind==='support'&&o.dropMm>0)cuts.push({profile:o.profile||d.postProfile,length:o.dropMm/1000,label:'Podpora CAD'});
- let at=0;
- for(const seg of d.segments){
-  for(const p of d.extraProfiles||[]){
-    const len=Math.min(at+seg.lengthMm,p.toMm)-Math.max(at,p.fromMm);
-    if(len>0)cuts.push({profile:p.profile,length:len/1000,label:'Profil dodatkowy '+p.label});
-  }
-  at+=seg.lengthMm;
+ if(['stairs','railing','screen','fence'].includes(it.type)){
+  for(const o of d.objects)if(o.kind==='support'&&o.dropMm>0)cuts.push({profile:o.profile||d.postProfile,length:o.dropMm/1000,label:'Podpora CAD'});
  }
+ for(const o of d.objects)if(o.manualProfile&&['beam','brace'].includes(o.kind)){
+  cuts.push({profile:o.profile,length:Math.hypot(o.spanMm,o.riseMm)/1000,label:'Profil CAD · '+o.label,extraId:'manual-'+o.id});
+ }
+ for(const v of SVDetailCore.profileCuts(SVDetailCore.normalize(d)))cuts.push({profile:v.profile,length:v.lengthMm/1000,label:'profil dodatkowy · '+v.label,extraId:v.id});
  return cuts;
 }
 const v18PrevCut=cutPiecesForItem;
@@ -3399,12 +3382,17 @@ cutPiecesForItem=function(it){let result=v18PrevCut(it),q=Math.max(1,+it.qty||1)
   v18GateFill(it).bars.forEach(b=>{for(let j=0;j<q;j++)result.push({profile:b.profile,length:Math.hypot(...b.a.map((v,i)=>v-b.b[i])),label:'wypełnienie skrzydła',item:it.name})})
  }
  for(const cut of cadStock(it)){
-   if(it.type!=='stairs'&&cut.label.startsWith('Profil dodatkowy'))continue;
    for(let j=0;j<q;j++)result.push({...cut,item:it.name});
  }
  return result};
 const v18PrevBom=bomForItem;
 bomForItem=function(it){const rows=v18PrevBom(it),q=Math.max(1,+it.qty||1),density=v18Density(it),add=(name,profile,L,count)=>{const p=profileProps(profile);rows.push({name,spec:profile,length:L*q,count:count*q,mass:p.kgm==null?null:L*p.kgm*q*density,area:p.m2m==null?null:L*p.m2m*q})};
+ const profiles=new Map();
+ for(const cut of cadStock(it))if(cut.extraId){
+  const key=cut.extraId+'|'+cut.profile,entry=profiles.get(key)||{label:cut.label.split(' · ').slice(0,2).join(' · '),spec:cut.profile,total:0,count:0};
+  entry.total+=cut.length;entry.count++;profiles.set(key,entry);
+ }
+ for(const item of profiles.values())add(item.label,item.spec,item.total,item.count);
  if(it.type==='frame'){const b=v18BraceMembers(it);if(b.length)add('Stężenia',it.frameBraceProfile||'40x40x2',b.reduce((s,x)=>s+x.len,0),b.length)}
  if(it.type==='gate'){const f=v18GateFill(it);if(f.bars.length)add('Wypełnienie skrzydeł',f.bars[0].profile,f.bars.reduce((s,b)=>s+Math.hypot(...b.a.map((v,i)=>v-b.b[i])),0),f.bars.length);if(f.panels.length){const a=f.panels.reduce((s,p)=>s+Math.max(0,p.width-.08)*p.h,0);rows.push({name:'Panele bramy',spec:it.infill+' · '+it.infillProfile,length:null,count:f.panels.length*q,mass:null,area:a*q})}}
  return rows};
@@ -3909,10 +3897,10 @@ v18LocalizeFlow();
 // Browser back/forward cache is a new simulator entry; reset the configuration too.
 window.addEventListener('pageshow', event => { if(event.persisted && typeof v14EmptyProject==='function') v14EmptyProject(); });
 </script>
-<link rel="stylesheet" href="/steelvision-detailer.css?v=10.1">
-<script src="/steelvision-detailer-core.js?v=10.1" defer></script>
-<script src="/steelvision-detailer-ui.js?v=10.1" defer></script>
-<script src="/bcore-detailer-integration.js?v=10.1" defer></script>
+<link rel="stylesheet" href="/steelvision-detailer.css?v=11">
+<script src="/steelvision-detailer-core.js?v=11" defer></script>
+<script src="/steelvision-detailer-ui.js?v=11" defer></script>
+<script src="/bcore-detailer-integration.js?v=11" defer></script>
 <script src="/bcore-steelvision-bridge.js?v=20" defer></script>
 </body>
 </html>

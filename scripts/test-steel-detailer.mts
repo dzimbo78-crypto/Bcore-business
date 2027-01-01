@@ -354,7 +354,7 @@ test('v7 HTML/CSS exposes exact editable detail dialog and category defaults',()
   assert.ok(ui.includes(marker),marker);
  }
  assert.ok(css.includes('.sv-detail-layout')&&css.includes('sv-detail-hole-table'));
- assert.ok(html.includes('steelvision-detailer-ui.js?v=10'));
+ assert.ok(html.includes('steelvision-detailer-ui.js?v=11'));
  assert.equal((html.match(/bcore-steelvision-bridge\.js/g)||[]).length,1);
 });
 test('v7 mail package carries manual hole layouts, mounting side and exact X/Y coordinates in PDF and CSV',()=>{
@@ -428,7 +428,7 @@ test('v8: advanced calculator has quick configuration and authoritative CAD moun
  assert.ok(core.includes('function setInfill'));
  assert.ok(html.includes('CAD · wspornik pionowy'));
  assert.ok(html.includes('if(detail&&Array.isArray(detail.objects))'));
- assert.ok(html.includes('steelvision-detailer-ui.js?v=10'));
+ assert.ok(html.includes('steelvision-detailer-ui.js?v=11'));
  assert.ok(integration.includes("if(drawing.panelType==='Brak')it.infill='none'"));
  assert.ok(integration.includes('select.value=it.infill'),'form must not override CAD removal during updateAll');
  assert.equal((html.match(/bcore-steelvision-bridge\.js/g)||[]).length,1);
@@ -641,4 +641,89 @@ test('horizontal rails use actual bay widths. Conflicting sizes or excessive den
  d.hbarCount=60;
  assert.ok(C.validate(d).some((w:any)=>w.code==='BAR_CLEARANCE'));
  assert.ok(C.drawingConflicts({type:'railing',infill:'hbars',hbarCount:4},d).length);
+});
+
+function pairedExample(){
+ const raw=C.productPreset('railing',{heightMm:1050,lengthMm:3000,quantity:2,
+  topRail:'50x40x2',postProfile:'40x40x2',bottomRail:'Brak'});
+ return C.addLowerRail(C.setInfill(C.arrangePosts(raw,{spacingMm:1000}),'Brak'));
+}
+test('paired rail separates the clear gap from the centreline and cuts to post faces',()=>{
+ const d=pairedExample(),p=d.extraProfiles[0],s=C.summary(d);
+ assert.equal(p.position,'below');assert.equal(p.gapMm,80);
+ assert.equal(C.extraProfileHeight(d,p),910);assert.equal(s.extraRailM,2.88);
+ assert.equal(s.panelM2,0);assert.equal(s.bottomRailM,0);
+ assert.deepEqual([...C.profileCuts(d)].map((v:any)=>[v.x1,v.x2,v.z1,v.lengthMm]),[[20,980,910,960],[1020,1980,910,960],[2020,2980,910,960]]);
+ assert.equal(C.sceneFrom(d).lines.filter((v:any)=>v.a[2]===.91).length,3);
+ assert.equal(C.toDXF(d).split('\nLOWER_RAIL\n').length-1,3);
+ const table=C.workshopPacket(d).tables.find((t:any)=>t.title.startsWith('Rygle pod'));
+ assert.equal(table.rows.length,3);assert.deepEqual([...table.rows[0]].slice(1),[20,980,'910 / 910',0,960,2]);
+ assert.equal(C.bom(d).find((v:any)=>v.name.startsWith('Rygiel pod')).lengthMm,2880);
+ const pdf=Buffer.from(steelAttachments(contact,{state:{items:[{type:'railing',qty:2}],detailSheets:[{itemIndex:0,drawing:d}]}},'QA-PAIRED')[0].content,'base64').toString('ascii');
+ assert.ok(pdf.includes('Rygle pod pochwytem')&&pdf.includes('910 / 910'));
+});
+test('full rails resize with the layout, custom ranges affect only the intended bays',()=>{
+ const d=pairedExample();
+ const wide=C.arrangePosts(d,{spacingMm:1000,frontMm:4000});
+ assert.equal(C.profileCuts(wide).length,4);assert.equal(wide.extraProfiles[0].toMm,4000);
+ assert.equal(wide.quantity,2);
+ const p=d.extraProfiles[0];p.fit='continuous';assert.equal(C.profileCuts(d)[0].lengthMm,3000);
+ p.fullLength=false;p.toMm=1000;
+ const bars=C.barLayout(C.setInfill(d,'Pręty pionowe'));
+ assert.deepEqual([...bars.bays].map((v:any)=>v.lengthMm),[830,950,950]);
+ const old=C.normalize({...d,extraProfiles:[{fromMm:100,toMm:1200,profile:'40x40x2',gapMm:80}]});
+ assert.equal(C.extraProfileHeight(old,old.extraProfiles[0]),1150);assert.equal(C.profileCuts(old)[0].lengthMm,1100);
+});
+test('paired rails warn about collisions, missing space and empty spans',()=>{
+ const d=pairedExample(),again=C.addLowerRail(d);
+ assert.equal(again.extraProfiles[1].gapMm,200);
+ again.extraProfiles[1].gapMm=81;
+ assert.ok(C.validate(again).some((w:any)=>w.code==='LOWER_COLLISION'));
+ assert.throws(()=>C.addLowerRail(d,{gapMm:1250}));
+ Object.assign(d.extraProfiles[0],{fullLength:false,toMm:10});
+ assert.ok(C.validate(d).some((w:any)=>w.code==='LOWER_SPAN'));
+});
+test('second stair rail follows the pitch and counts the selected sides',()=>{
+ const d=C.rebuildStairs(C.productPreset('stairs'),{steps:10,riseMm:180,runMm:290,widthMm:1200,stringers:2,sides:2});
+ const pair=C.addLowerRail(d),cuts=C.profileCuts(pair);
+ assert.equal(cuts.length,2);
+ assert.equal(cuts[0].z2-cuts[0].z1,1800);
+ assert.equal(cuts[0].lengthMm,C.rnd(Math.hypot(2900,1800),3));
+ assert.deepEqual([...cuts].map((o:any)=>o.offsetMm),[-600,600]);
+ d.flight.sides=0;assert.throws(()=>C.addLowerRail(d));
+});
+test('all eight families draw, move and repeat stock with signed rise and no silent clipping',()=>{
+ for(const category of ['stairs','frame','platform','railing','gate','fence','screen','custom']){
+  const d=C.productPreset(category),a={xMm:1000,zMm:500},b={xMm:100,zMm:700};
+  const r=C.drawSpan(d,'brace',a,b),o=r.drawing.objects.at(-1);
+  assert.equal(o.xMm,100);assert.equal(o.zMm,700);assert.equal(o.riseMm,-200);
+  assert.equal(o.manualProfile,true);assert.equal(C.drawSpan(d,'horizontal',a,b).drawing.objects.at(-1).zMm,500);
+  assert.throws(()=>C.drawSpan(d,'beam',a,a));
+  const result=C.offsetSelection(r.drawing,r.ids,0,-120,3);
+  assert.deepEqual([...result.drawing.objects.slice(-3)].map((o:any)=>o.zMm),[580,460,340]);
+  assert.equal(new Set(result.ids).size,3);
+  assert.equal(C.offsetSelection(result.drawing,result.ids,50,0).drawing.objects.at(-1).xMm,150);
+  assert.throws(()=>C.offsetSelection(r.drawing,r.ids,1000,0,10));
+  assert.throws(()=>C.offsetSelection(r.drawing,r.ids,1,1,400));
+  assert.equal(d.objects.length+1,r.drawing.objects.length);
+ }
+});
+test('each copy is an independent mounting assembly and keeps its bolt layout',()=>{
+ const d=pairedExample();
+ d.objects.push(...['a','b'].map((id,i)=>({id,assemblyId:'unit',kind:'plate',xMm:200+i*50,zMm:200,holePoints:[{x:12,y:14}]})));
+ const result=C.offsetSelection(d,['a','b'],200,0,2).drawing.objects.slice(-4);
+ assert.equal(result[0].assemblyId,result[1].assemblyId);
+ assert.notEqual(result[0].assemblyId,result[3].assemblyId);
+ assert.notEqual(result[0].assemblyId,'unit');assert.equal(result[3].holePoints[0].x,12);
+});
+test('fit envelope preserves physical fixing dimensions and reconciles form units',()=>{
+ for(const type of ['gate','platform','frame']){
+  const d=C.productPreset(type,{lengthMm:3000,heightMm:1500});
+  d.objects.push({id:'m',kind:'plate',xMm:1200,zMm:300,plateWidthMm:70,holePoints:[{x:15,y:12}]});
+  const item={type,qty:2,gateOpening:4,gateHeight:200,frameL:4,frameH:2,platformL:4,platformH:2};
+  const next=C.applyItem(d,item),plate=next.objects.at(-1);
+  assert.equal(C.drawingConflicts(item,next).length,0);
+  assert.deepEqual([plate.xMm,plate.zMm,plate.plateWidthMm,plate.holePoints[0].y],[1600,400,70,12]);
+  assert.throws(()=>C.resizeLayout(d,0,NaN));
+ }
 });

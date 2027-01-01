@@ -272,3 +272,41 @@
 #sv-detailer .sv10-bars input{width:100%;height:40px;min-width:0;padding:6px;background:#fff;border:1px solid #bfd0dc;color:#143750;border-radius:6px;font-size:13px}
 #sv-detailer .sv10-bars label{font-size:11px;font-weight:650}
 #sv-detailer .sv8-simplebox small{min-width:0}
+
+/* Studio 11 · tools for paired profiles and precise editing */
+#sv-detailer :is(.sv11-box,.sv11-rail,.sv11-pair){
+ display:grid;gap:9px;min-width:0;padding:12px;margin:0 0 12px;border:1px solid #d1dfe5;
+ border-radius:12px;background:#f5f9fb;color:#16384c;font-size:13px;
+}
+#sv-detailer .sv11-pair{background:#e8f4f2;border-color:#bfdfd9;padding:9px}
+#sv-detailer .sv11-rail{margin:12px 0 0;background:#fff;scroll-margin-block:50px}
+#sv-detailer :is(.sv11-box,.sv11-rail,.sv11-pair) small{display:block;color:#486475;line-height:1.45;font-size:12px}
+#sv-detailer :is(.sv11-pair,.sv11-box,.sv-extrarails) button{font-size:12px;min-height:39px;line-height:1.25;white-space:normal;overflow-wrap:anywhere;border-radius:8px;padding:7px;min-width:0}
+#sv-detailer .sv-extrarails>button{width:100%;margin-bottom:6px}
+#sv-detailer :is(.sv11-pair,.sv-extrarails,.sv11-box) button:is(.sv11-primary,[aria-pressed=true],[data-action=offset-copy]){
+ background:#0f665e;color:#fff;border:1px solid #0f665e;display:flex;align-items:center;justify-content:center;gap:9px;font-size:13px;min-height:43px
+}
+#sv-detailer :is(.sv11-pair,.sv-extrarails,.sv11-box) button:hover{border-color:#0f665e;box-shadow:0 0 0 1px #0f665e}
+#sv-detailer .sv11-pair svg{flex-shrink:0}
+#sv-detailer .sv11-rail svg{display:block;width:100%;max-height:92px;background:#f0f5f7;border-radius:6px}
+#sv-detailer .sv11-rail-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#sv-detailer .sv11-rail-head button{background:#fff;color:#913524;border-color:#eccbc4}
+#sv-detailer .sv11-rail p{margin:0;color:#12534e;background:#e8f5f2;padding:8px;border-radius:6px;font-weight:650;font-variant-numeric:tabular-nums}
+#sv-detailer .sv11-rail .sv-fields,#sv-detailer .sv11-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#sv-detailer .sv11-buttons>:last-child:nth-child(odd){grid-column:1/-1}
+#sv-detailer .sv11-sketch,#sv-detailer .sv11-inputs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#sv-detailer .sv11-sketch button{background:white;color:#1c4259;display:flex;align-items:center;flex-direction:column;gap:5px;font-weight:600}
+#sv-detailer .sv11-sketch svg{width:37px;height:25px;color:#0f665e}
+#sv-detailer .sv11-series summary{cursor:pointer;padding:9px 0 5px;color:#135b58;line-height:1.4;font-weight:700}
+#sv-detailer .sv11-series small{margin:8px 0}
+#sv-detailer .sv11-series output:not(:empty){display:block;font-size:12px;color:#8f2f25;margin-top:8px}
+#sv-detailer :is(.sv11-rail,.sv11-series) label{display:block;color:#38586e;font-size:12px;min-width:0}
+#sv-detailer :is(.sv11-rail,.sv11-series) :is(select,input){display:block;min-width:0;width:100%;border:1px solid #b8cbd5;padding:7px 5px;min-height:39px;margin-top:4px;font-size:13px;background:#fff;color:#16384c;border-radius:6px}
+#sv-detailer :is(.sv11-rail,.sv11-box,.sv11-pair) :focus-visible{outline:2px solid #15847c;outline-offset:2px}
+#sv-detailer .sv-mainpanel [data-extra-profile]{cursor:pointer}
+#sv-detailer .sv-mainpanel [data-extra-profile]:hover path{fill:#df8f43}
+@media(max-width:930px){
+ #sv-detailer :is(.sv11-rail,.sv11-series) :is(select,input){min-height:44px;font-size:16px}
+ #sv-detailer :is(.sv11-pair,.sv11-box,.sv-extrarails) button{min-height:44px}
+ #sv-detailer .sv11-series summary{padding:12px 0}
+}

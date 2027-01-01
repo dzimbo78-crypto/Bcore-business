@@ -123,6 +123,15 @@ window.addEventListener("load",async()=>{
         throw Error("Drawing studio did not open for "+type);
       if(host.querySelectorAll(".sv-quickviews .sv-mini").length!==2)
         throw Error("Independent overview panes not mounted for "+type);
+      for(const key of ["draw-horizontal","draw-beam","draw-brace","multi-pick"]){
+        if(!host.querySelector('[data-action="'+key+'"]'))throw Error("Missing "+key+" for "+type);
+      }
+      if(["frame","gate","platform"].includes(type)){
+        host.querySelector('[data-action="tool-size"]').click();
+        const length=host.querySelector('[data-quick="layoutL"]');
+        length.value="4200";length.dispatchEvent(new Event("input",{bubbles:true}));
+        host.querySelector('[data-action="quick-scale"]').click();
+      }
       if(type==="stairs"){
         host.querySelector('[data-view="plan"]').click();
         host.querySelector('[data-maximize="plan"]').click();
@@ -132,6 +141,8 @@ window.addEventListener("load",async()=>{
       }
       document.getElementById("bcSaveDetails").click();
       const drawing=state.detailSheets?.find(sheet=>sheet.itemIndex===0)?.drawing;
+      if(["frame","gate","platform"].includes(type)&&(SVDetailCore.length(drawing)!==4200||SVDetailCore.drawingConflicts(item,drawing).length))
+        throw Error("Form size mismatch "+type+" "+JSON.stringify(SVDetailCore.drawingConflicts(item,drawing)));
       if(type==="stairs"&&Math.abs(drawing.heightMm-item.stairSteps*item.stairRise*10)>.01)
         throw Error("Studio stair rise does not match estimator");
       if(!drawing||drawing.productType!==type||drawing.objects.length<2)
@@ -241,6 +252,36 @@ window.addEventListener("load",async()=>{
     const stairDoc=SVDetailer.fabricationHTML(savedCad(current()));
     if(!stairDoc.includes("T17")||!stairDoc.includes("W 1250"))throw Error("Stair sheet dimensions missing");
     const send=new XMLHttpRequest();send.open("POST","/qa-sheet/stairs",false);send.send(stairDoc);
+    create("paired");action("edit-lower");testWidth();
+    const railGap=studio().querySelector('[data-rail-prop="gapMm"]');
+    if(railGap?.value!=="80"||!railGap.offsetWidth)throw Error("Paired rail inspector missing");
+    railGap.value="95";railGap.dispatchEvent(new Event('change',{bubbles:true}));
+    action("tool-add");action("draw-horizontal");
+    const tap=(x,z)=>{
+      const s=studio().querySelector(".sv-mainpanel svg"),scale=Number(s.querySelector("#sv-front").dataset.scale);
+      const pt=new DOMPoint(55+x*scale,435-z*scale).matrixTransform(s.getScreenCTM());
+      s.dispatchEvent(new MouseEvent("click",{bubbles:true,clientX:pt.x,clientY:pt.y}));
+    };
+    tap(120,600);tap(850,700);
+    const group=studio().querySelector(".sv11-series");
+    if(!group)throw Error("Two-point drawing did not complete");
+    group.open=true;group.querySelector('[data-series="n"]').value=2;
+    action("offset-copy");
+    if(studio().querySelectorAll('[data-pick].selected').length!==2)throw Error("Selection series not added");
+    action("undo");action("undo");save();
+    const pairedItem=current(),pair=savedCad(pairedItem),lower=pair?.extraProfiles?.[0];
+    const isRail=v=>v.startsWith("profil dodatkowy");
+    const pairCuts=cutPiecesForItem(pairedItem).filter(v=>isRail(v.label));
+    const pairParts=productionPartsForItem(pairedItem,state.selected).filter(v=>isRail(v.desc));
+    const pairBom=bomForItem(pairedItem).find(v=>isRail(v.name));
+    if(dialog.open||lower?.gapMm!==95||pairedItem.infill!=="none"||pairedItem.bottomProfile!=="Brak"||
+       pairCuts.length!==3||pairCuts.some(v=>Math.abs(v.length-.96)>.00001)||pairParts.length!==3||
+       pairBom?.count!==3||Math.abs(pairBom.length-2.88)>.001||pair.objects.some(o=>o.manualProfile))
+      throw Error("Double rail cut or estimator mismatch "+JSON.stringify([lower,pairedItem.bottomProfile,pairedItem.infill,pairCuts.length,pairParts.length,pairBom]));
+    const pairHtml=SVDetailer.fabricationHTML(pair);
+    if(!pairHtml.includes("Rygle pod pochwytem")||!pairHtml.includes("895 / 895"))throw Error("Missing paired rail table");
+    const printPair=new XMLHttpRequest();printPair.open("POST","/qa-sheet/paired",false);printPair.send(pairHtml);
+
     const marker=document.createElement("div");
     marker.id="bcore-qa-all-8-categories-passed";
     marker.textContent="V4 STUDIO CATEGORIES VERIFIED";
@@ -378,6 +419,7 @@ try{
   ]);
   await check("direct staircase design link","/bcore-steelvision.html?studio=schody",['data-action="quick-total"','data-quick="stringers"']);
   await check("direct railing design link","/bcore-steelvision.html?studio=balustrada",['data-action="layout-U"','data-quick="frontMm"']);
+  await check("paired railing deep link","/bcore-steelvision.html?studio=podwojna",['data-action="edit-lower"','data-rail-prop="gapMm"']);
   await check("cinematic contact form mounts","/#/kontakt",[
     'id="bcore-contact-form"','name="message"'
   ]);
@@ -415,7 +457,7 @@ try{
   console.log("PASS browser: all eight contextual editors, independent panes and fullscreen plan");
 
 
-  await check("Studio 10 narrow viewport, tap placement, U-rail, stair edits and form conflict",
+  await check("Studio 11 narrow viewport, paired rails, two-point drawing and series, tap placement, U-rail, stair edits and form conflict",
     "/bcore-steelvision.html?bcore_qa=categories&phone=1",["id=\"bcore-qa-all-8-categories-passed\""]);
   if(!documents.has("stairs"))throw Error("Missing staircase PDF source");
   const {writeFileSync,readFileSync}=await import("node:fs");
@@ -430,7 +472,7 @@ try{
       const pdf=readFileSync(output).toString("latin1");
       const pages=(pdf.match(/\/Type\s*\/Page\b/g)||[]).length;
       const logical=(html.match(/<section class="svdoc/g)||[]).length;
-      if(!pdf.startsWith("%PDF")||!logical||pages<logical||["studio","stairs"].includes(name)&&pages!==logical)
+      if(!pdf.startsWith("%PDF")||!logical||pages<logical||["studio","stairs","paired"].includes(name)&&pages!==logical)
         throw Error("Unexpected page count: "+name+" "+pages+" / "+logical);
       console.log("PASS printed "+name+" PDF: "+pages+" pages incl. "+logical+" CAD sheets");
     }finally{rmSync(temp,{force:true,recursive:true,maxRetries:8,retryDelay:120})}
