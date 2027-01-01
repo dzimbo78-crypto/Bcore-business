@@ -74,7 +74,9 @@ if(stairRail)kg+=stairRail.sides*(stairRail.span*profileSection(d.flight.railPro
 const bars=barLayout(d);
 if(bars)kg+=bars.totalMm*profileSection(bars.profile).kgPerM/1000;
 kg=rnd(kg);
-const panelsM2=d.panelType==='Brak'||bars?0:rnd(l*(d.extraProfiles.some(p=>p.position==='below')?Math.max(0,infillTop(d)-60):d.clearPanelHeightMm)/1000000,3);if(d.panelType.toLowerCase().includes('blacha'))kg=rnd(kg+panelsM2*d.panelThicknessMm*7.85);return {lengthMm:l,bays:Math.max(0,post.length-1),posts:post.length+(stairRail?stairRail.sides*stairRail.stations.length:0),plates:plates.length,under:under.length,supports:supports.length,topRailM:rnd(rails/1000,3),bottomRailM:d.bottomRail==='Brak'?0:rnd(rails/1000,3),postM:rnd(postM+(stairRail?stairRail.sides*stairRail.stations.length*stairRail.height/1000:0),3),extraRailM,panelM2:panelsM2,massKgEstimate:kg,quantity:d.quantity};}
+const panelArea=hasRails(d)&&!bars&&d.panelType!=='Brak'&&d.extraProfiles.some(p=>p.position==='below')&&!d.objects.some(o=>o.kind==='panel')
+ ?panelBays(d).reduce((n,b)=>n+b.width*b.height,0):l*d.clearPanelHeightMm;
+const panelsM2=d.panelType==='Brak'||bars?0:rnd(panelArea/1000000,3);if(d.panelType.toLowerCase().includes('blacha'))kg=rnd(kg+panelsM2*d.panelThicknessMm*7.85);return {lengthMm:l,bays:Math.max(0,post.length-1),posts:post.length+(stairRail?stairRail.sides*stairRail.stations.length:0),plates:plates.length,under:under.length,supports:supports.length,topRailM:rnd(rails/1000,3),bottomRailM:d.bottomRail==='Brak'?0:rnd(rails/1000,3),postM:rnd(postM+(stairRail?stairRail.sides*stairRail.stations.length*stairRail.height/1000:0),3),extraRailM,panelM2:panelsM2,massKgEstimate:kg,quantity:d.quantity};}
 function validate(raw){const d=normalize(raw),s=summary(d),issues=[];if(['railing','fence','screen'].includes(d.productType)&&s.posts<2)issues.push({level:'error',code:'POSTS',message:'Wstaw co najmniej dwa słupki.'});if(d.productType==='gate'&&!d.objects.some(o=>o.kind==='hinge'))issues.push({level:'warning',code:'HINGE',message:'Nie dodano zawiasów bramy — sprawdź sposób podparcia.'});if(d.segments.some(x=>x.lengthMm<200))issues.push({level:'warning',code:'SHORT',message:'Bardzo krótki odcinek — sprawdź możliwość wykonania.'});if(d.objects.some(o=>o.xMm<0||o.xMm>s.lengthMm))issues.push({level:'error',code:'OUTSIDE',message:'Element poza odcinkiem.'});const posts=d.objects.filter(x=>x.kind==='post').sort((a,b)=>a.xMm-b.xMm);for(let i=1;i<posts.length;i++){const dist=posts[i].xMm-posts[i-1].xMm;if(dist<=0)issues.push({level:'error',code:'POST_DUP',message:'Dwa słupki mają tę samą stację.'});if(dist>d.postIntervalMm)issues.push({level:'warning',code:'SPAN',message:`Rozstaw słupków ${rnd(dist,0)} mm przekracza ustawiony limit informacyjny ${d.postIntervalMm} mm.`});}
 for(let o of d.objects.filter(x=>['plate','under','wall','hinge'].includes(x.kind))){if(o.plateWidthMm<o.holeDiaMm+10)issues.push({level:'warning',code:'HOLE_EDGE',message:`${o.label||o.id}: szerokość blaszki może być za mała względem otworu.`});if(o.holeCount>0&&o.holeDiaMm<=0)issues.push({level:'error',code:'HOLE',message:`${o.label||o.id}: brak średnicy otworu.`});if(o.kind==='under'&&o.projectionMm===0)issues.push({level:'warning',code:'SUPPORT_PROJ',message:`${o.label||o.id}: brak wysięgu wspornika.`});if(o.holeCount>0&&o.holeDiaMm>=Math.min(o.plateWidthMm,o.plateHeightMm))issues.push({level:'warning',code:'HOLE_GEOMETRY',message:`${o.label||o.id}: średnica otworu może nie mieścić się w blaszce.`});const points=detailDims(o).holes;
 if(points.some((p,i)=>points.slice(0,i).some(q=>Math.hypot(p.x-q.x,p.y-q.y)<o.holeDiaMm)))
@@ -177,6 +179,7 @@ function offsetSelection(raw,ids,dx,dz,copies=0){
  for(let n=1;n<=Math.max(1,copies);n++){
   const groups=new Map();
   for(const old of source){
+   if(old.kind==='post'&&dz!==0)throw Error('Słupki biegną od poziomu 0 do pochwytu. Ustaw ΔZ na 0.');
    const x=rnd(old.xMm+n*dx,3),z=rnd(old.zMm+n*dz,3),span=['beam','brace','step','panel'].includes(old.kind);
    const endX=x+(span?old.spanMm:0),endZ=z+(span?old.riseMm:0);
    if(x<0||endX>L+.000001||Math.min(z,endZ)<-1000||Math.max(z,endZ)>30000)
@@ -264,9 +267,29 @@ function infillTop(d,start=0,end=Infinity){
  if(!hasRails(d))return max;
  return d.extraProfiles.reduce((top,p)=>p.position==='below'&&p.sideMm===0&&p.fromMm<end&&p.toMm>start?Math.min(top,extraProfileHeight(d,p)-profileSection(p.profile).b/2):top,max);
 }
+function panelBays(d){
+ const axes=d.objects.filter(o=>o.kind==='post').map(o=>o.xMm).sort((a,b)=>a-b);
+ const half=profileSection(d.postProfile).a/2,panels=[];
+ for(let i=1;i<axes.length;i++){
+  let at=0;
+  d.segments.forEach((g,k)=>{
+   const start=Math.max(at,axes[i-1]+half),end=Math.min(at+g.lengthMm,axes[i]-half);
+   if(end>start)panels.push({label:'P'+i+' – P'+(i+1),segment:'S'+(k+1),start,end,width:end-start,height:Math.max(0,infillTop(d,start,end)-60)});
+   at+=g.lengthMm;
+  });
+ }
+ return panels;
+}
+function pairedSection(d){
+ const r=d.extraProfiles.find(p=>p.position==='below');
+ if(!r||!hasRails(d))return null;
+ const top=profileSection(d.topRail),rail=profileSection(r.profile);
+ if(!top.kgPerM||!rail.kgPerM)return null;
+ return {r,top,rail,topZ:rnd(d.heightMm-top.b/2,3),railZ:extraProfileHeight(d,r)};
+}
 function addLowerRail(raw,opts={}){
  const d=normalize(raw);
- if(!hasRails(d)&&!d.flight)throw Error('Wybierz element z pochwytem.');
+ if(!hasRails(d)&&!d.flight||!d.flight&&d.topRail==='Brak')throw Error('Wybierz element z pochwytem.');
  if(d.extraProfiles.length>=40)throw Error('Osiągnięto limit 40 profili.');
  if(d.flight&&!d.flight.sides)throw Error('Najpierw wybierz stronę poręczy w wymiarach biegu.');
  const last=d.extraProfiles.filter(p=>p.position==='below');
@@ -310,7 +333,7 @@ function checkProfiles(d,issues){
  const error=(code,message)=>issues.push({level:'error',code,message});
  for(const [i,p] of d.extraProfiles.entries()){
   if(p.position!=='below')continue;
-  if(!hasRails(d)&&!d.flight||d.flight&&!d.flight.sides){error('LOWER_NO_TOP','Rygiel wymaga aktywnej poręczy.');continue}
+  if(!hasRails(d)&&!d.flight||d.flight&&!d.flight.sides||!d.flight&&d.topRail==='Brak'){error('LOWER_NO_TOP','Rygiel wymaga aktywnej poręczy.');continue}
   const h=profileSection(p.profile).b;
   if(extraProfileHeight(d,p)-h/2<60)error('LOWER_Z','Zmniejsz prześwit. '+p.label+' wychodzi poniżej strefy wypełnienia.');
   if(!extraCuts(d,p).length)error('LOWER_SPAN','Brak odcinka między słupkami dla profilu '+p.label+'.');
@@ -344,8 +367,7 @@ function sceneFrom(raw){
    const bars=barLayout(d);
    if(bars)eachBar(bars,(a,b,c,e)=>scene.lines.push({a:pt(a,b),b:pt(c,e),kind:'infill',profile:bars.profile}));
    else if(d.panelType!=='Brak'&&!d.objects.some(o=>o.kind==='panel')){
-    const posts=d.objects.filter(o=>o.kind==='post').slice().sort((a,b)=>a.xMm-b.xMm),edge=profileSection(d.postProfile).a/2;
-    for(let i=1;i<posts.length;i++){const from=posts[i-1].xMm+edge,to=posts[i].xMm-edge;let position=0;for(const seg of segments){const a=Math.max(position,from),b=Math.min(position+seg.lengthMm,to);if(b>a+1e-7){scene.panels.push({a:pt(a,60),b:pt(b,60),h:Math.max(.1,(infillTop(d,a,b)-60)/1000),kind:d.panelType.toLowerCase().includes('szk')?'glass':'sheet'});}position+=seg.lengthMm;}}
+    for(const bay of panelBays(d))scene.panels.push({a:pt(bay.start,60),b:pt(bay.end,60),h:Math.max(.0001,bay.height/1000),kind:d.panelType.toLowerCase().includes('szk')?'glass':'sheet'});
    }
  }
  for(const e of profileCuts(d))run(e.x1,e.x2,e.z1,e.z2,'accent',e.offsetMm,e.profile);
@@ -664,15 +686,7 @@ function workshopPacket(raw,item){
  if(bars){
   table(d.panelType+' • osie w polach, bez luzów montażowych',['Pole','Przekrój','L / szt.','Szt. w polu',bars.vertical?'Pierwsza oś X':'Pierwsza oś Z','Rozstaw osi','Szt. razem'],bars.bays.map(b=>[b.label,bars.profile,b.lengthMm,b.count,b.count?fmt(b.start):'—',b.count>1?fmt(b.pitch):'—',b.count*d.quantity]));
  }else if(hasRails(d)&&d.panelType!=='Brak'&&!d.objects.some(o=>o.kind==='panel')){
-  const half=profileSection(d.postProfile).a/2,panels=[];
-  for(let i=1;i<p.positions.length;i++){
-   let at=0;
-   d.segments.forEach((g,k)=>{
-    const start=Math.max(at,p.positions[i-1].xMm+half),end=Math.min(at+g.lengthMm,p.positions[i].xMm-half);
-    if(end>start)panels.push(['P'+i+' – P'+(i+1),'S'+(k+1),fmt(start),fmt(end),fmt(end-start),fmt(infillTop(d,start,end)-60)]);
-    at+=g.lengthMm;
-   });
-  }
+  const panels=panelBays(d).map(b=>[b.label,b.segment,fmt(b.start),fmt(b.end),fmt(b.width),fmt(b.height)]);
   table('Pola wypełnienia • światło modelu przed odjęciem luzów',['Osie','Odcinek','Od X','Do X','Szerokość','Wysokość'],panels);
  }
  table('Mocowania • położenie w rozwinięciu',['Poz.','Zespół / detal','Opis','Powierzchnia','X / Z','Bok','Obrót / azymut','Do'],p.mounts.map(m=>[m.mark,[m.group,m.detail].filter(Boolean).join(' / ')||'—',m.label||labels[m.kind],m.face,m.xMm+' / '+m.zMm,m.sideOffsetMm,m.rotationDeg+'° / '+m.yawDeg+'°',m.mountTo]));
@@ -700,6 +714,31 @@ function sheetView(packet,view,plate){
   for(const [a,b] of [[x,y],[u,v]])line(a-5,b-5,a+5,b+5,1);
   label((x+u)/2+(x===u?56:0),(y+v)/2+(y===v?-22:0),t);
  };
+ if(view==='pair'){
+  const detail=pairedSection(d);
+  if(!detail)return {lines,circles,texts};
+  const {r,top,rail,topZ,railZ}=detail;
+  const left=Math.min(-top.a/2,r.sideMm-rail.a/2),right=Math.max(top.a/2,r.sideMm+rail.a/2);
+  const height=top.b+r.gapMm+rail.b,k=Math.min(300/height,295/(right-left)),x=v=>405+(v-(left+right)/2)*k;
+  const mid=210,upper=mid+height*k/2,lower=mid-height*k/2;
+  const face=upper-top.b*k,edge=lower+rail.b*k,stop=628;
+  function stock(sec,side,y){
+   for(const t of [0,sec.t]){
+    const a=x(side-sec.a/2+t),b=x(side+sec.a/2-t),high=y-t*k,low=y-(sec.b-t)*k;
+    line(a,high,b,high);line(b,high,b,low);line(b,low,a,low);line(a,low,a,high);
+   }
+   line(x(side-sec.a/2)-11,y-sec.b*k/2,x(side+sec.a/2)+11,y-sec.b*k/2,2);
+  }
+  stock(top,0,upper);stock(rail,r.sideMm,edge);
+  line(x(top.a/2),face,stop+9,face,2);line(x(r.sideMm+rail.a/2),edge,stop+9,edge,2);
+  line(stop,edge,stop,face,1);
+  for(const z of [edge,face])line(stop-5,z-5,stop+5,z+5,1);
+  label(795,(edge+face)/2,'Prześwit Z = '+rnd(r.gapMm,3)+' mm');
+  label(133,320,'Pochwyt');label(133,295,d.topRail.slice(0,21));label(133,270,'Oś Z = '+topZ);
+  label(133,140,'Rygiel');label(133,115,r.profile.slice(0,21));label(133,90,'Oś Z = '+railZ);
+  label(490,21,'Odsunięcie osi w bok = '+rnd(r.sideMm,3)+' mm');
+  return {lines,circles,texts};
+ }
  if(view==='plan'&&d.productType==='stairs'&&d.flight){
   const f=d.flight,L=p.lengthMm,W=f.widthMm,k=Math.min(785/L,235/W),x=460-L*k/2,y=214-W*k/2;
   const X=u=>x+k*u;
@@ -948,5 +987,5 @@ function rebuildStairs(raw,input){
  return normalize(d);
 }
 
-return {drawSpan,resizeLayout,offsetSelection,extraCuts,profileCuts,infillTop,addLowerRail,barLayout,eachBar,stairRails,infillNames,infillKey,applyItem,railPlan,arrangePosts,stairDimensions,rebuildStairs,stairParams,productView,sheetView,workshopPacket,drawingConflicts,MOUNT_PRESETS,insertMountPreset,makeBilateralPlates,setInfill,insertUndersideBracket,PRODUCT_TYPES,productPreset,base,normalize,rotate2,mountPoints2D,referencePoints,snapToReference,fabricationPlan,length,pathPoints,atStation,profileSection,extraProfileHeight,sceneFrom,summary,validate,bom,detailDims,toDXF,duplicateObjects,repeatObjects,transformObjects,esc,rnd};
+return {panelBays,pairedSection,drawSpan,resizeLayout,offsetSelection,extraCuts,profileCuts,infillTop,addLowerRail,barLayout,eachBar,stairRails,infillNames,infillKey,applyItem,railPlan,arrangePosts,stairDimensions,rebuildStairs,stairParams,productView,sheetView,workshopPacket,drawingConflicts,MOUNT_PRESETS,insertMountPreset,makeBilateralPlates,setInfill,insertUndersideBracket,PRODUCT_TYPES,productPreset,base,normalize,rotate2,mountPoints2D,referencePoints,snapToReference,fabricationPlan,length,pathPoints,atStation,profileSection,extraProfileHeight,sceneFrom,summary,validate,bom,detailDims,toDXF,duplicateObjects,repeatObjects,transformObjects,esc,rnd};
 });

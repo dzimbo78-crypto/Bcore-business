@@ -660,7 +660,7 @@ test('paired rail separates the clear gap from the centreline and cuts to post f
  assert.equal(table.rows.length,3);assert.deepEqual([...table.rows[0]].slice(1),[20,980,'910 / 910',0,960,2]);
  assert.equal(C.bom(d).find((v:any)=>v.name.startsWith('Rygiel pod')).lengthMm,2880);
  const pdf=Buffer.from(steelAttachments(contact,{state:{items:[{type:'railing',qty:2}],detailSheets:[{itemIndex:0,drawing:d}]}},'QA-PAIRED')[0].content,'base64').toString('ascii');
- assert.ok(pdf.includes('Rygle pod pochwytem')&&pdf.includes('910 / 910'));
+ assert.ok(pdf.includes('Rygle pod pochwytem')&&pdf.includes('910 / 910')&&pdf.includes('PAIRED RAIL'));
 });
 test('full rails resize with the layout, custom ranges affect only the intended bays',()=>{
  const d=pairedExample();
@@ -726,4 +726,22 @@ test('fit envelope preserves physical fixing dimensions and reconciles form unit
   assert.deepEqual([plate.xMm,plate.zMm,plate.plateWidthMm,plate.holePoints[0].y],[1600,400,70,12]);
   assert.throws(()=>C.resizeLayout(d,0,NaN));
  }
+});
+test('the pair cross-section contains only the two profiles and a true face-to-face dimension',()=>{
+ const d=pairedExample(),view=C.sheetView(C.workshopPacket(d),'pair');
+ assert.equal(view.lines.length,23);
+ assert.equal(view.texts.length,8);
+ assert.ok(view.texts.some((t:any)=>t[2]==='Prześwit Z = 80 mm'));
+ assert.ok(view.texts.some((t:any)=>t[2]==='Oś Z = 910'));
+ assert.equal(C.sheetView(C.workshopPacket(C.base()),'pair').lines.length,0);
+ const boundary=view.lines[20],edge=view.lines[1];
+ assert.equal(Math.abs(boundary[3]-boundary[1]),2*Math.abs(edge[3]-edge[1]));
+});
+test('a short lower rail reduces only its own panel, in both the area and scene',()=>{
+ const d=C.setInfill(pairedExample(),'Blacha / panel');
+ Object.assign(d.extraProfiles[0],{fullLength:false,toMm:1000});
+ const panels=C.panelBays(d);
+ assert.deepEqual([...panels].map((p:any)=>[p.width,p.height]),[[960,830],[960,950],[960,950]]);
+ assert.deepEqual([...C.sceneFrom(d).panels].map((p:any)=>p.h),[.83,.95,.95]);
+ assert.equal(C.summary(d).panelM2,2.621);
 });

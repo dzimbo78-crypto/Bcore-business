@@ -279,7 +279,7 @@ window.addEventListener("load",async()=>{
        pairBom?.count!==3||Math.abs(pairBom.length-2.88)>.001||pair.objects.some(o=>o.manualProfile))
       throw Error("Double rail cut or estimator mismatch "+JSON.stringify([lower,pairedItem.bottomProfile,pairedItem.infill,pairCuts.length,pairParts.length,pairBom]));
     const pairHtml=SVDetailer.fabricationHTML(pair);
-    if(!pairHtml.includes("Rygle pod pochwytem")||!pairHtml.includes("895 / 895"))throw Error("Missing paired rail table");
+    if(!pairHtml.includes("Prześwit Z = 95 mm")||!pairHtml.includes("Rygle pod pochwytem")||!pairHtml.includes("895 / 895"))throw Error("Missing paired rail table");
     const printPair=new XMLHttpRequest();printPair.open("POST","/qa-sheet/paired",false);printPair.send(pairHtml);
 
     const marker=document.createElement("div");

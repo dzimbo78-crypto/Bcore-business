@@ -1116,10 +1116,12 @@ function cadBars(it){
  if(!doc||!core?.barLayout||!['bars','hbars'].includes(it.infill))return null;
  return core.barLayout({...doc,panelType:core.infillNames[it.infill],infillSpacing:it.infillSpacing,hbarCount:it.hbarCount,infillProfile:it.infillProfile});
 }
-function cadPanelHeight(it,fallback){
+function cadPanelPieces(it,fallback){
  const d=savedCad(it);
- if(!d?.extraProfiles?.some(p=>p.position==='below')||!window.SVDetailCore)return fallback;
- return Math.max(0,SVDetailCore.infillTop(d)-60)/1000;
+ if(d?.extraProfiles?.some(p=>p.position==='below')&&window.SVDetailCore&&!d.objects.some(o=>o.kind==='panel')){
+  return SVDetailCore.panelBays(SVDetailCore.normalize(d)).map(b=>({name:b.segment+' / '+b.label,length:b.width/1000,height:b.height/1000}));
+ }
+ return (it.segments||[]).map(s=>({name:s.name,length:+s.length||0,height:fallback}));
 }
 function cadPostLength(it){return savedCad(it)?it.height/100:Math.max(0,(+it.height||105)/100-(+it.bottomGap||0)/1000)}
 function v14LinearPostLayout(it){
@@ -1221,7 +1223,7 @@ function bomForItem(it){
      const p=parseInfillProfile(it.infillProfile)||"20x20x2";add("Poziome wypełnienie",p,per*(+it.hbarCount||5),+it.hbarCount||5);
    }
    if(["glass","sheet","perforated","mesh","wood"].includes(it.infill)){
-     const area=per*cadPanelHeight(it,Math.max(0,usable-.1))*q;rows.push({name:"Panele / wypełnienie",spec:it.infill,length:null,count:it.segments.length*q,mass:null,area})
+     const panels=cadPanelPieces(it,Math.max(0,usable-.1)),area=panels.reduce((sum,b)=>sum+b.length*b.height,0)*q;rows.push({name:"Panele / wypełnienie",spec:it.infill,length:null,count:panels.length*q,mass:null,area})
    }
  }
  // Extra profiles are first-class material lines, including weight and coating area.
@@ -2009,7 +2011,7 @@ function productionPartsForItem(it,itemIndex){
    }else if(it.infill==='hbars'){
      const spec=parseInfillProfile(it.infillProfile)||it.infillProfile;(it.segments||[]).forEach((s,si)=>add({code:`${prefix}-S${String(si+1).padStart(2,'0')}-INF`,category:'Profil',desc:`Wypełnienie poziome — ${s.name}`,spec,lengthM:+s.length||0,qtyPerUnit:+it.hbarCount||0,note:`${it.hbarCount} rygli`}));
    }else if(['glass','sheet','perforated','mesh','wood'].includes(it.infill)){
-     const ph=cadPanelHeight(it,Math.max(0,usable-.1));(it.segments||[]).forEach((s,si)=>add({code:`${prefix}-S${String(si+1).padStart(2,'0')}-PNL`,category:'Panel',desc:`Panel / wypełnienie — ${s.name}`,spec:`${it.infill} • ${it.infillProfile}`,widthM:+s.length||0,heightM:ph,areaM2:(+s.length||0)*ph,qtyPerUnit:1,note:it.panelSplit}));
+     cadPanelPieces(it,Math.max(0,usable-.1)).forEach((s,si)=>add({code:`${prefix}-S${String(si+1).padStart(2,'0')}-PNL`,category:'Panel',desc:`Panel / wypełnienie — ${s.name}`,spec:`${it.infill} • ${it.infillProfile}`,widthM:s.length,heightM:s.height,areaM2:s.length*s.height,qtyPerUnit:1,note:it.panelSplit}));
    }
    const mounts=savedCad(it)?[]:mountScheduleForQa(it);mounts.forEach((m,mi)=>{const s=effectiveMountSpec(it,m);add({code:`${prefix}-M${String(mi+1).padStart(2,'0')}-PL`,category:'Blacha',desc:`Blacha mocująca M${mi+1}`,spec:`${s.plateW}×${s.plateH}×${s.plateT} mm`,widthMm:s.plateW,heightMm:s.plateH,thickMm:s.plateT,qtyPerUnit:1,note:`${mountSurfaceLabel(m.surface)} • ${s.holeCount}×Ø${s.holeDia} • ${s.holeType}`});add({code:`${prefix}-M${String(mi+1).padStart(2,'0')}-ANC`,category:'Łącznik',desc:`Kotwy M${mi+1}`,spec:`${s.anchorType} ${s.anchorDia}`,lengthMm:s.embedDepth,qtyPerUnit:+s.holeCount||0,note:`głębokość ${s.embedDepth} mm`})});
  }else if(it.type==='stairs'){
