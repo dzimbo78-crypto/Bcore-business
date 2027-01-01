@@ -181,6 +181,49 @@ window.addEventListener("load",async()=>{
     document.querySelector('#svCurrency').value='DKK';renderCost();
     if(refreshCostTotals().sum!==0)throw Error('Currency rates mixed');
     if(anchorsForPiece(r)!==0||mountScheduleForQa(r).length!==0)throw Error('Non-existent CAD mount added');
+    const typeIn=(key,value)=>{
+      const input=q(key);input.value=value;
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    const studio=()=>document.querySelector("#sv-detailer");
+    const dialog=document.querySelector("#bcDetailerDialog");
+    const testWidth=()=>{
+      const strip=studio().querySelector(".sv10-strip");
+      if(!strip.offsetWidth||strip.scrollWidth>strip.clientWidth+1)throw Error('Studio toolbar overflow '+[innerWidth,strip.clientWidth,strip.scrollWidth]);
+    };
+    create("railing");action("tool-size");testWidth();
+    action("layout-U");typeIn("frontMm",3200);typeIn("leftMm",850);typeIn("rightMm",1020);typeIn("spacingMm",900);
+    action("tool-view");action("tool-size");
+    if(q("rightMm").value!=="1020")throw Error("Pending wing lost on switching tools");
+    save();
+    if(dialog.open||current().shape!=="U"||postsPerPiece(current())!==8||Math.abs(pieceLength(current())-5.07)>.0001)
+      throw Error("Direct save lost the pending U-shape "+JSON.stringify(current().segments));
+    document.querySelector("#bcDetailerButton").click();action("tool-add");testWidth();
+    action("place-start");
+    const svg=studio().querySelector(".sv-mainpanel svg"),g=svg.querySelector("#sv-front");
+    const matrix=svg.getScreenCTM();
+    const target=new DOMPoint(55+1500*Number(g.dataset.scale),435-700*Number(g.dataset.scale)).matrixTransform(matrix);
+    svg.dispatchEvent(new MouseEvent("click",{bubbles:true,clientX:target.x,clientY:target.y}));
+    if(studio().dataset.tool!=="edit"||!studio().querySelector('[data-edit="xMm"]'))throw Error("Point placement did not open the inspector");
+    action("undo");action("redo");save();
+    const plate=savedCad(current()).objects.find(v=>v.kind==="plate");
+    if(!plate||Math.abs(plate.xMm-1500)>35||Math.abs(plate.zMm-700)>35)throw Error("Incorrect canvas-to-mm transform "+JSON.stringify(plate));
+    create("stairs");action("tool-size");action("quick-total");
+    typeIn("steps",16);typeIn("totalRunMm",4000);typeIn("totalRiseMm",2873);typeIn("widthMm",1100);
+    action("count-17");typeIn("totalRiseMm","");save();
+    if(!dialog.open||!studio().querySelector('[data-quick-summary][data-error]'))throw Error("Empty height saved");
+    typeIn("totalRiseMm",2873);typeIn("sides",2);typeIn("railHeightMm",1070);save();
+    const stairs=savedCad(current());
+    if(dialog.open||!stairs?.flight||stairs.flight.steps!==17||stairs.heightMm!==2873||postsPerPiece(current())!==10||SVDetailCore.drawingConflicts(current(),stairs).length)
+      throw Error("Total mode not synchronized "+JSON.stringify([stairs?.flight,postsPerPiece(current()),current().stairRun]));
+    document.querySelector("#stairWidth").value="125";updateAll();
+    document.querySelector("#bcDetailerButton").click();
+    if(!document.querySelector("#bcUseForm"))throw Error("No conflict choice when measurements change");
+    document.querySelector("#bcUseForm").click();action("tool-files");testWidth();save();
+    if(dialog.open||savedCad(current()).flight.widthMm!==1250)throw Error("Width update not transferred");
+    const stairDoc=SVDetailer.fabricationHTML(savedCad(current()));
+    if(!stairDoc.includes("T17")||!stairDoc.includes("W 1250"))throw Error("Stair sheet dimensions missing");
+    const send=new XMLHttpRequest();send.open("POST","/qa-sheet/stairs",false);send.send(stairDoc);
     const marker=document.createElement("div");
     marker.id="bcore-qa-all-8-categories-passed";
     marker.textContent="V4 STUDIO CATEGORIES VERIFIED";
@@ -287,7 +330,7 @@ async function check(name,route,required){
       let stdout="",stderr="";
       const child=spawn(browser,[
         "--headless=new","--disable-gpu","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking",
-        "--no-first-run","--no-default-browser-check","--user-data-dir="+profile,
+        "--no-first-run","--no-default-browser-check","--user-data-dir="+profile,route.includes("phone=1")?"--window-size=390,844":"--window-size=1440,970",
         "http://127.0.0.1:"+port+route
       ],{stdio:["ignore","ignore","pipe"]});
       const timer=setTimeout(()=>{child.kill("SIGKILL")},35000);
@@ -346,6 +389,15 @@ try{
     throw Error("Drawing/fixings were not carried through the original e-mail RFQ flow: "+JSON.stringify(sheets||[]).slice(0,1000));
   console.log("PASS browser: edited wall fixing and detailSheets reach the existing RFQ endpoint");
   if(documents.size!==3)throw Error("Expected Studio A3, drawings and production A4");
+  const categoryDom=await check("v4 product-specific editor in all eight categories",
+    "/bcore-steelvision.html?bcore_qa=categories",["id=\"bcore-qa-all-8-categories-passed\""]);
+  if(categoryDom.includes("data-qa-error="))throw Error("Category UI error: "+categoryDom.match(/data-qa-error="[^"]{0,500}"/)?.[0]);
+  console.log("PASS browser: all eight contextual editors, independent panes and fullscreen plan");
+
+
+  await check("Studio 10 narrow viewport, tap placement, U-rail, stair edits and form conflict",
+    "/bcore-steelvision.html?bcore_qa=categories&phone=1",["id=\"bcore-qa-all-8-categories-passed\""]);
+  if(!documents.has("stairs"))throw Error("Missing staircase PDF source");
   const {writeFileSync,readFileSync}=await import("node:fs");
   for(const [name,html] of documents){
     const temp=mkdtempSync(path.join(os.tmpdir(),"bcore-print-"));
@@ -358,17 +410,11 @@ try{
       const pdf=readFileSync(output).toString("latin1");
       const pages=(pdf.match(/\/Type\s*\/Page\b/g)||[]).length;
       const logical=(html.match(/<section class="svdoc/g)||[]).length;
-      if(!pdf.startsWith("%PDF")||!logical||pages<logical||name==="studio"&&pages!==logical)
+      if(!pdf.startsWith("%PDF")||!logical||pages<logical||["studio","stairs"].includes(name)&&pages!==logical)
         throw Error("Unexpected page count: "+name+" "+pages+" / "+logical);
       console.log("PASS printed "+name+" PDF: "+pages+" pages incl. "+logical+" CAD sheets");
     }finally{rmSync(temp,{force:true,recursive:true,maxRetries:8,retryDelay:120})}
   }
-  const categoryDom=await check("v4 product-specific editor in all eight categories",
-    "/bcore-steelvision.html?bcore_qa=categories",["id=\"bcore-qa-all-8-categories-passed\""]);
-  if(categoryDom.includes("data-qa-error="))throw Error("Category UI error: "+categoryDom.match(/data-qa-error="[^"]{0,500}"/)?.[0]);
-  console.log("PASS browser: all eight contextual editors, independent panes and fullscreen plan");
-
-
   // Simulate an unavailable mail provider. The browser must preserve the
   // project without redirecting the visitor to an unsafe third-party site.
   const fallbackDom=await check("stored project after provider error",
